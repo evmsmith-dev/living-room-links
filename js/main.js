@@ -2,7 +2,7 @@
 import { RoomMap, at as cellAt } from './room-map.js';
 import { field, surfaceAt } from './course.js';
 import * as builder from './builder.js';
-import { NAMES, USES, CHOICES, FLOORS, GONE, BARE, thingAt } from './found.js';
+import { NAMES, USES, CHOICES, FLOORS, GONE, BARE, SOLID, thingAt } from './found.js';
 import { pack } from './report.js';
 import { ROOMS, copyRoom, mapRoom } from './rooms.js';
 import { newBall, putt, roll, rollAll, rattle, wake, rescue } from './physics.js';
@@ -590,6 +590,7 @@ function buildRoom(quiet) {
   map.marks = [];
   map.fixes = [];
   map.stairs = null;
+  map.wants = [];
   mapRoom(map, S.room);
   W.showRoom(S.room);
   W.backdrop(true);
@@ -723,10 +724,12 @@ function label(found) {
   found.forEach((f, i) => {
     // reuse the buttons, so one never vanishes under a finger
     const b = labels.children[i] || labels.appendChild(document.createElement('button'));
-    const small = document.createElement('small');
+    const small = document.createElement('small'),
+      { wanted, fits } = f;
     small.textContent = f.kind === 'stairs' && !S.ready ? 'show me the floor in front' : USES[f.use]?.say || '';
     b.replaceChildren(NAMES[f.kind], ...(small.textContent ? [small] : []));
-    b.className = f.sure ? 'sure' : '';
+    if (wanted) small.textContent = fits === false ? 'needs more clear floor' : 'will be a hole';
+    b.className = `${f.sure ? 'sure' : ''} ${wanted ? 'wanted' : ''}`;
     b.ariaLabel = `${NAMES[f.kind]}. Change this`;
     b.onclick = () => ask(f);
   });
@@ -815,6 +818,9 @@ function ask(f) {
       ];
     }),
   );
+  // Only things that can carry a hole of their own. Stairs always get one anyway.
+  $('useIt').hidden = !(f.wanted || f.use === 1 || f.use === 2);
+  $('useIt').textContent = f.wanted ? 'Stop using this' : 'Use this one';
   $('what').scrollTop = 0;
   $('what').hidden = false;
   $('whatTitle').focus({ preventScroll: true });
@@ -828,6 +834,9 @@ function rename(kind, flat) {
     (q) => (q.flat !== flat || !q.cells.some((i) => mine.has(i))) && !(kind === 'stairs' && q.kind === 'stairs'),
   );
   map.fixes.push({ x: f.c[0], z: f.c[1], kind, cells: f.cells, flat });
+  // no hole on something that isn't there, or that nothing is built on
+  if (GONE.includes(kind) || SOLID.includes(kind))
+    map.wants = map.wants.filter((w) => !w.cells.some((i) => mine.has(i)));
   if (GONE.includes(kind)) map.marks = map.marks.filter((m) => !mine.has(cellAt(...m)));
   label(S.found.map((q) => (q === f ? { ...q, kind, sure: true, use: 0, unseen: kind === 'stairs' } : q)));
   S.lookedAt = 0;
@@ -842,6 +851,27 @@ function rename(kind, flat) {
           : `Thanks. I’ll call it “${NAMES[kind]}”.`,
   );
 }
+// Asks for a hole on this thing, or takes that back
+$('useIt').onclick = () => {
+  const f = asking,
+    name = NAMES[f.kind].toLowerCase(),
+    mine = new Set(f.cells),
+    had = f.wanted;
+  $('what').hidden = true;
+  map.wants = map.wants.filter((w) => !w.cells.some((i) => mine.has(i)));
+  if (!had) map.wants = [...map.wants, { x: f.c[0], z: f.c[1], cells: f.cells }].slice(-3);
+  label(
+    S.found.map((q) => ({
+      ...q,
+      fits: undefined,
+      wanted: map.wants.find((w) => w.cells.some((i) => q.cells.includes(i))),
+    })),
+  );
+  map.fixes = [...map.fixes]; // so an answer that's already on its way is ignored
+  S.lookedAt = 0;
+  sound.blip(had ? 2 : 12);
+  hint(had ? `OK, the ${name} is back in the shuffle.` : `I’ll build a hole on the ${name} if there’s room.`, 2500);
+};
 $('whatBack').onclick = () => ($('what').hidden = true);
 
 // ---- Problem reports ----
@@ -961,6 +991,13 @@ function scanning(t) {
   meter(k);
   $('scanGo').disabled = k < 1;
   if (performance.now() < S.hintTill) return;
+  const tight = S.found.find((f) => f.wanted && f.fits === false);
+  if (tight && k >= 1) {
+    $('scanTip').textContent = `There’s no room to use the ${NAMES[tight.kind].toLowerCase()} yet. It needs ${
+      tight.use === 2 ? 'about a meter of clear floor in front' : 'a clear strip of floor about 1.5 meters long'
+    }. Show me more floor there, or build without it.`;
+    return;
+  }
   $('scanTip').textContent =
     k < 1
       ? S.stairs

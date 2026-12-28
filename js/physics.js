@@ -263,6 +263,17 @@ export function rattle(h, b, dt) {
     b.z += b.vz * STEP;
   }
 }
+// A ball that stops right on the rail line is eased back onto the lane, or put back where it was played from
+function settle(h, b) {
+  for (let n = 0, k; n < 8 && (k = field(h, h.d, b.x, b.z)) <= 0.002; n++) {
+    const g = slope((x, z) => field(h, h.d, x, z), b.x, b.z, 0.03),
+      l = Math.hypot(...g) || 1;
+    b.x += (g[0] / l) * (0.01 - k);
+    b.z += (g[1] / l) * (0.01 - k);
+  }
+  if (!(field(h, h.d, b.x, b.z) > 0)) [b.x, b.z] = b.from;
+  b.y = ground(h, b.x, b.z);
+}
 function step(h, b, t) {
   if (b.out) return stray(h, b);
   if (b.tube) {
@@ -408,6 +419,7 @@ function step(h, b, t) {
     const push = Math.hypot(ax, az);
     if (!riding && v < 0.035 && push <= slow) {
       b.vx = b.vz = 0;
+      settle(h, b);
       b.moving = false;
       return;
     }

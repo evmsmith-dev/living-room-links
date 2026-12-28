@@ -211,6 +211,16 @@ test('AR: scan a room, play in it, turn the lights off, move a table', async ({ 
   await page.waitForTimeout(5000);
   await expect(page.getByRole('button', { name: 'Bed. Change this' })).toBeVisible();
 
+  // Ask for a hole on it
+  await page.getByRole('button', { name: 'Bed. Change this' }).click();
+  await page.getByRole('button', { name: 'Use this one' }).click();
+  await expect(page.locator('#names .wanted')).toContainText(/will be a hole|needs more clear floor/, {
+    timeout: 10_000,
+  });
+  await page.waitForTimeout(4000);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/ar-wanted.png` });
+  const fits = (await page.locator('#names .wanted').textContent()).includes('will be a hole');
+
   // Building runs on a second thread, so the picture keeps moving
   await page.evaluate(() => {
     let last = performance.now();
@@ -225,6 +235,10 @@ test('AR: scan a room, play in it, turn the lights off, move a table', async ({ 
   await expect(page.locator('#play')).toBeVisible({ timeout: 20_000 });
   console.log(`  longest pause while building: ${Math.round(await page.evaluate(() => window.worst))} ms`);
   expect(await page.evaluate(() => window.lab.S.R.found.some((f) => f.kind === 'bed' && f.sure))).toBe(true);
+  if (fits)
+    expect(await page.evaluate(() => window.lab.S.holes.some((h) => h.kind === 'climb' || h.kind === 'drop'))).toBe(
+      true,
+    );
   // and none at all while playing
   const idle = await page.evaluate(async () => {
     const was = window.phone.pictures,

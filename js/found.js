@@ -97,10 +97,11 @@ function guess(cells, R) {
     size = area(cells),
     h = q(0.8),
     // a back rises well above the seat, and a table doesn't
-    backed = q(0.95) - q(0.35) > 0.17 && q(0.95) > 0.6;
+    backed = q(0.95) - q(0.35) > 0.17 && q(0.95) > 0.6 && q(0.35) < 0.7;
   let kind;
   if (q(0.8) >= 1.2) kind = size < 0.15 ? 'lamp' : 'shelf';
-  else if (size > 5) kind = 'furniture';
+  else if (size > 5 || (h > 0.95 && !backed && size > 0.8)) kind = 'furniture';
+  else if (h > 0.95 && !backed) kind = 'shelf';
   else if (h < 0.1) kind = size < 0.02 ? 'toy' : 'book';
   else if (backed) kind = size > 0.75 ? 'couch' : 'chair';
   else if (size > 2.1 && h < 0.75) kind = 'bed';
@@ -130,16 +131,34 @@ export function nameThings(R, stairs) {
     }
     if (cells.length) add(cells, 'stairs', stairs.rise * 2);
   }
-  for (const [from, to, least] of [
-    [1.2, 9, 3],
-    [0.17, 1.2, 4],
-    [0.02, 0.17, 4],
+  // How big is the whole tall mass each square belongs to? Pieces of one mass aren't separate lamps and shelves.
+  const mass = new Float32Array(N * N);
+  for (const cells of band(R, skip, 0.7, 9)) for (const i of cells) mass[i] = area(cells);
+  const name = (cells, from, to) => {
+    if (cells.length < 4 || smear(R, cells, to)) return;
+    const { kind, h } = guess(cells, R);
+    // a few stray squares high up are noise
+    if (h > 0.6 && area(cells) < 0.06) return;
+    // a wall needs no name, and nor does part of something much bigger
+    if (from > 1 && (area(cells) > 1.2 || mass[cells[0]] > area(cells) * 1.6)) return;
+    add(cells, kind, h);
+  };
+  for (const [from, to] of [
+    [1.2, 9],
+    [0.17, 1.2],
+    [0.02, 0.17],
   ])
     for (const cells of band(R, skip, from, to)) {
-      // a wall needs no name
-      if (cells.length < least || smear(R, cells, to) || (from > 1 && area(cells) > 1.2)) continue;
-      const { kind, h } = guess(cells, R);
-      add(cells, kind, h);
+      // Too big to be one thing: a couch or bed standing against something taller. Name the parts instead.
+      if (from === 0.17 && area(cells) > 3.2) {
+        const rest = Uint8Array.from(skip).fill(1);
+        for (const i of cells) rest[i] = 0;
+        for (const [lo, hi] of [
+          [0.17, 0.7],
+          [0.7, 1.2],
+        ])
+          for (const part of band(R, rest, lo, hi)) name(part, lo, 9);
+      } else name(cells, from, to);
     }
   const rugs = new Uint8Array(N * N);
   for (let i = 0; i < N * N; i++) rugs[i] = R.free[i] && R.patch[i] < 6 ? 1 : 0;
@@ -160,9 +179,20 @@ export function nameThings(R, stairs) {
       out.at(-1).unseen = f.kind === 'stairs';
     }
   }
+  for (const w of R.map.wants) {
+    const mine = new Set(w.cells),
+      best = out
+        .map((o) => [o.cells.filter((i) => mine.has(i)).length, o])
+        .filter(([n, o]) => n > Math.min(o.cells.length, mine.size) * 0.3 && o.kind !== 'rug')
+        .sort((a, b) => b[0] - a[0])[0]?.[1];
+    if (best) best.wanted = w;
+  }
   // Two fixes can't both hold the same stairs, and a phone screen only has room for so many names
   const rank = (o) =>
-    (o.sure ? 0 : 3) + (o.kind === 'stairs' ? 0 : SMALL.includes(o.kind) ? 1 : 2) - Math.min(0.9, area(o.cells) / 6);
+    (o.wanted ? -5 : 0) +
+    (o.sure ? 0 : 3) +
+    (o.kind === 'stairs' ? 0 : SMALL.includes(o.kind) ? 1 : 2) -
+    Math.min(0.9, area(o.cells) / 6);
   return out.sort((a, b) => rank(a) - rank(b)).slice(0, 12);
 }
 export const thingAt = (found, x, z) => {

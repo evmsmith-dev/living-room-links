@@ -32,13 +32,14 @@ export async function pack(map, about) {
     ...about,
     marks: map.marks,
     fixes: map.fixes,
+    wants: map.wants,
     stairs: map.stairs,
     room,
   });
 }
 export async function unpack(text) {
-  const { room, marks, fixes, stairs = null, ...about } = JSON.parse(text),
-    map = Object.assign(new RoomMap(), { marks, fixes, stairs }),
+  const { room, marks, fixes, wants = [], stairs = null, ...about } = JSON.parse(text),
+    map = Object.assign(new RoomMap(), { marks, fixes, wants, stairs }),
     bytes = await pipe(
       Uint8Array.from(atob(room), (c) => c.charCodeAt(0)),
       new DecompressionStream('deflate'),

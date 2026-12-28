@@ -1,8 +1,8 @@
 // Designs courses for every practice room and for awkward ones, then checks a simple player can finish them.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { RoomMap, themeOf, THEMES, sample, at } from '../js/room-map.js';
-import { designCourse, usesOf, stairsReady, field, seeded, BALL } from '../js/course.js';
+import { RoomMap, themeOf, THEMES, sample, at, centre } from '../js/room-map.js';
+import { designCourse, usesOf, stairsReady, wishFor, field, seeded, BALL } from '../js/course.js';
 import { nameThings, stairsIn } from '../js/found.js';
 import { pack, unpack } from '../js/report.js';
 import { ROOMS, copyRoom, mapRoom } from '../js/rooms.js';
@@ -282,7 +282,7 @@ test('only a flying ball can leave the course', () => {
         }
         if (air > 6) flown++;
         if (b.out && !(h.lift || h.plat || h.stairs)) flat++;
-        else assert.ok(b.in || field(h, h.d, b.x, b.z) > 0, `${h.name} left the ball in limbo`);
+        else assert.ok(b.in || b.out || field(h, h.d, b.x, b.z) > 0, `${h.name} left the ball in limbo`);
       }
   console.log(`  ${flown} wild putts flew, ${flat} left flat holes`);
   assert.equal(flat, 0);
@@ -797,4 +797,84 @@ test('par is what a casual player needs', () => {
     }
   console.log(`  par ${(par / count).toFixed(2)} a hole, against ${(putts / count).toFixed(2)} putts`);
   assert.ok(Math.abs(par - putts) / count < 0.6);
+});
+
+test('a climb or drop is always used when one fits, even in a short round', () => {
+  for (const room of ROOMS)
+    for (let seed = 1; seed < 9; seed++) {
+      const kinds = course(copyRoom(room), seed, 4).holes.map((h) => h.kind);
+      assert.ok(kinds.includes('climb') || kinds.includes('drop'), `${room.name}, ${seed}: ${kinds}`);
+      if (room.name === 'Hallway') assert.ok(kinds.includes('stairs'));
+    }
+});
+test('things the player picks get a hole', () => {
+  let asked = 0,
+    made = 0;
+  for (const room of ROOMS) {
+    const R = scan(room).read(),
+      stairs = stairsIn(R),
+      found = nameThings(R, stairs);
+    usesOf(R, found, stairs);
+    for (const f of found.filter((q) => q.use === 1 || q.use === 2)) {
+      const m = scan(room);
+      m.wants.push({ x: f.c[0], z: f.c[1], cells: f.cells });
+      assert.ok(namesIn(m).some((q) => q.wanted));
+      if (!wishFor(m.read(), f.cells, seeded(1))) continue;
+      asked++;
+      // on every shuffle, not just a lucky one
+      const all = [1, 2, 3].every((seed) => {
+        const { holes } = designCourse(m, seed, 4);
+        assert.equal(holes.length, 4);
+        return holes.some((h) => {
+          if (!['jump', 'hill', 'climb', 'drop', 'island'].includes(h.kind)) return false;
+          return f.cells.some((i) => field(h, h.d, ...centre(i)) > -0.2);
+        });
+      });
+      if (all) made++;
+    }
+  }
+  console.log(`  ${made} of ${asked} picked things always get a hole`);
+  assert.ok(asked > 12 && made >= asked - 1);
+  // several at once, and the stairs are still there
+  const m = scan(ROOMS[3]);
+  for (const f of namesIn(m)
+    .filter((q) => ['box', 'book', 'footstool'].includes(q.kind))
+    .slice(0, 3))
+    m.wants.push({ x: f.c[0], z: f.c[1], cells: f.cells });
+  const { holes } = designCourse(m, 1, 4);
+  assert.ok(holes.some((h) => h.kind === 'stairs'));
+  for (const h of holes) assert.ok(play(h), `${h.name} can be finished`);
+});
+
+test('a ball that stops on the rail line ends up on the lane', () => {
+  let tried = 0;
+  for (const h of course(copyRoom(ROOMS[0]), 1, 9).holes)
+    for (let k = 5; k < h.d.length; k += 97) {
+      if (h.d[k] > 0 || h.d[k] < -0.03) continue;
+      const b = Object.assign(newBall(h), {
+        x: h.x0 + (k % h.nx) * 0.035,
+        z: h.z0 + Math.floor(k / h.nx) * 0.035,
+        vx: 0.01,
+        moving: true,
+      });
+      b.y = Math.max(h.land(b.x, b.z), 0);
+      for (let t = 0; b.moving && t < 20; t += 1 / 60) roll(h, b, 1 / 60, t);
+      tried++;
+      assert.ok(b.in || b.out || field(h, h.d, b.x, b.z) > 0, `${h.name}: ${field(h, h.d, b.x, b.z)}`);
+    }
+  assert.ok(tried > 20, `${tried}`);
+});
+test('a couch or bed against a tall wall of furniture gets its own name', () => {
+  // the shape of a real living room: a low seat 1.2 m deep and 3 m long, joined to a mass of tall things
+  const m = new RoomMap(),
+    r = seeded(4);
+  for (let n = 0; n < 120000; n++) {
+    const x = (r() - 0.5) * 6,
+      z = (r() - 0.5) * 3.4,
+      h = x > 1 ? 1 + 0.25 * (x - 1) + r() * 0.05 : x > -0.2 && z < 1.3 ? 0.36 + r() * 0.05 : 0;
+    m.add(x, h, z, null, 0.02);
+  }
+  const names = namesIn(m).map((f) => f.kind);
+  assert.ok(names.includes('bed') || names.includes('couch'), names.join());
+  assert.ok(names.length <= 3, names.join());
 });

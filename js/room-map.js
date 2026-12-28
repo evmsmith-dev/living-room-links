@@ -142,6 +142,7 @@ export class RoomMap {
       avgN: z(),
       stairs: null, // the last staircase recognised
       marks: [], // spots the player tapped, to add something the phone missed
+      wants: [], // things the player asked to have a hole on: { x, z, cells }
       fixes: [], // names the player put right: { x, z, kind, cells, flat }
     });
   }

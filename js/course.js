@@ -488,10 +488,14 @@ export function usesOf(R, found, stairs) {
     }
   return use;
 }
-function climbHole(R, rand, avoid) {
+// Is this flat top part of these squares?
+const holds = (deck, cells) => cells.filter((i) => deck.inside[i] > 0).length > 3;
+// only limits it to a thing the player picked
+function climbHole(R, rand, avoid, only = null) {
   let best = null;
-  const flat = decks(R).filter((d) => d.h <= 0.62);
-  for (const deck of flat.length ? flat : seats(R)) {
+  const mine = (list) => (only ? list.filter((d) => holds(d, only)) : list),
+    flat = mine(decks(R).filter((d) => d.h <= 0.62));
+  for (const deck of flat.length ? flat : mine(seats(R))) {
     for (const d of TURNS) {
       const go = (t) => [deck.tee[0] + d[0] * t, deck.tee[1] + d[1] * t];
       let edge = 0;
@@ -592,6 +596,22 @@ function stairHole(R, rand) {
         return { ...describe(room, path), kind: 'stairs', stairs: s, main: -1, room };
       }
   return null;
+}
+// Finds a hole for a thing the player picked: a jump or a hill over it, a climb or a drop from it, or a lane that
+// it stands in the middle of. Gives null when there's no room.
+export function wishFor(R, cells, rand, picked = []) {
+  const o = findObjects(R).find((q) => cells.some((i) => R.things.id[i] === q.id)),
+    drop = dropHoles(R, rand).find((d) => holds(d.deck, cells)),
+    kinds = [
+      ...(o ? [...jumpHoles(R, [o]), ...hillHoles(R, [o]).slice(0, 1)] : []),
+      climbHole(R, rand, -1, cells),
+      drop && { ...drop, feature: 'drop' },
+    ].filter(Boolean),
+    // a different sort of hole from the ones already picked, if there's a choice
+    fresh = kinds.filter((k) => !picked.some((p) => p.kind === k.kind)),
+    from = fresh.length ? fresh : kinds;
+  if (from.length) return from[Math.floor(rand() * from.length)];
+  return o ? islandHole(R, [o]) : null;
 }
 // Is there enough floor at the foot of the stairs to play them?
 export const stairsReady = (R) => !!stairHole(R, seeded(1));
@@ -737,6 +757,12 @@ export function designCourse(map, seed = 1, want = 6, level = 1, say = () => {})
     if (feature) picked.push({ ...best.c, kind, feature, again: !apart });
   };
   say('Looking for jumps and climbs…');
+  // First whatever the player asked for
+  for (const w of R.map.wants) {
+    if (picked.length >= want) break;
+    const c = wishFor(R, w.cells, rand, picked);
+    if (c) picked.push(c);
+  }
   const drops = dropHoles(R, rand),
     stairs = stairHole(R, rand),
     objects = R.objects,
@@ -747,7 +773,8 @@ export function designCourse(map, seed = 1, want = 6, level = 1, say = () => {})
     only =
       kept.length > 0 && !jumps.some((j) => !kept.includes(j.thing)) && (hills[0].feature === 'double' || rand() < 0.5),
     // a thing makes one hole only, a jump or a hill
-    spent = (o) => picked.some((p) => p.things?.includes(o) || (p.kind === 'jump' && p.thing === o)),
+    spent = (o) => picked.some((p) => p.things?.some((q) => q.id === o.id) || p.thing?.id === o.id),
+    again = (c) => picked.some((p) => p.kind === c.kind && p.main === c.main),
     climb = climbHole(R, rand, drops.length === 1 ? drops[0].main : -1),
     drop = drops.find((q) => q.main !== climb?.main) || drops[0],
     // an island works best with something no ramp is using
@@ -762,20 +789,27 @@ export function designCourse(map, seed = 1, want = 6, level = 1, say = () => {})
     room = shuffled(L.room),
     lanes = shuffled(L.lanes),
     order = ['stairs'];
-  for (let i = 0; i < Math.max(room.length, lanes.length); i++) order.push(...[room[i], lanes[i]].filter(Boolean));
+  for (let i = 0; i < Math.max(room.length, lanes.length); i++) order.push(...[lanes[i], room[i]].filter(Boolean));
+  // The scan promises a climb or a drop, so when either fits, even a short round gets one
+  const high = [climb && 'climb', drop && 'drop'].filter(Boolean);
+  if (high.length && !picked.some((p) => p.kind === 'climb' || p.kind === 'drop')) {
+    const k = high[Math.floor(rand() * high.length)];
+    order.splice(order.indexOf(k), 1);
+    order.splice(1, 0, k);
+  }
   // a second jump, if there's still space and something left to jump over
   order.push('jump');
   for (const kind of order) {
     if (picked.length >= want) break;
-    if (kind === 'drop') drop && picked.push({ ...drop, feature: 'drop' });
+    if (kind === 'drop') drop && !again(drop) && picked.push({ ...drop, feature: 'drop' });
     else if (kind === 'jump' || kind === 'hill') {
       const list = (kind === 'jump' ? jumps : hills).filter((q) => !(q.things || [q.thing]).some(spent)),
         // Hills need more room, so fewer things suit them. A jump leaves those alone when it can.
         next =
           (kind === 'jump' && list.find((q) => !kept.includes(q.thing))) || (kind === 'hill' || !only ? list[0] : null);
       if (next) picked.push(next);
-    } else if (kind === 'climb') climb && picked.push(climb);
-    else if (kind === 'island') island && picked.push(island);
+    } else if (kind === 'climb') climb && !again(climb) && picked.push(climb);
+    else if (kind === 'island') island && !spent(island.thing) && picked.push(island);
     else if (kind === 'stairs') stairs && picked.push({ ...stairs, feature: 'stairs' });
     else take(kind);
   }

@@ -1,6 +1,6 @@
 // Designs courses on a second thread, so the picture never freezes while a phone thinks.
 import { RoomMap } from './room-map.js';
-import { designCourse, landOn, usesOf, stairsReady } from './course.js';
+import { designCourse, landOn, usesOf, stairsReady, wishFor, seeded } from './course.js';
 import { nameThings, stairsIn } from './found.js';
 
 // ---- The jobs themselves, which run on either thread ----
@@ -16,6 +16,7 @@ const jobs = {
     const R = map.read();
     const stairs = stairsIn(R),
       found = nameThings(R, stairs);
+    for (const f of found) if (f.wanted) f.fits = !!wishFor(R, f.wanted.cells, seeded(1));
     return { found, use: usesOf(R, found, stairs), stairs, ready: !!stairs && stairsReady(R) };
   },
 };
