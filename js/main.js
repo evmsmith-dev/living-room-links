@@ -1412,6 +1412,7 @@ export function tick(ms, frame) {
     lively = ['aim', 'roll', 'move'].includes(S.phase);
   // A practice room needs no more than 60 pictures a second, and a menu only 30. AR sets its own pace.
   if (!S.eyes && before && dt < (lively ? 0.014 : 0.03)) return;
+  const shownAt = before;
   before = t;
   S.t = t;
   if (S.eyes && frame) {
@@ -1424,7 +1425,7 @@ export function tick(ms, frame) {
       if (S.phase === 'aim' && S.eyes.night) tip('The room got dark, so the fireflies came out.', 5000);
     }
   } else if (!S.eyes) {
-    placeCamera(dt);
+    placeCamera(Math.min(0.5, t - shownAt || 0)); // real time, so it arrives as fast on a slow phone
     W.clearView(W.ballMesh.position, S.phase === 'aim' || S.phase === 'roll');
   }
   const b = S.ball,

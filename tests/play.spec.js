@@ -75,7 +75,25 @@ test('moving the furniture redesigns the course', async ({ page }) => {
   const paths = () => page.evaluate(() => JSON.stringify(window.lab.S.holes.map((h) => h.path)));
   const before = await paths();
   await page.getByRole('button', { name: 'Move furniture' }).click();
-  await page.waitForTimeout(2500);
+  // the camera steps back first, and a machine without a graphics card needs a while for that
+  const camera = () =>
+    page.evaluate(() =>
+      window.lab.W.camera.position
+        .toArray()
+        .map((v) => v.toFixed(2))
+        .join(),
+    );
+  let was = '';
+  await expect
+    .poll(
+      async () => {
+        const last = was;
+        was = await camera();
+        return was === last;
+      },
+      { intervals: [2500, 1500], timeout: 40_000 },
+    )
+    .toBe(true);
   const [x, y] = await page.evaluate(() => {
     const v = window.lab.W.pieces[1].position.clone();
     v.y = 0.73;
