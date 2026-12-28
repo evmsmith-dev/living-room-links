@@ -8,6 +8,7 @@ import * as W from './world.js';
 import { canAR, startAR } from './ar.js';
 import * as sound from './sound.js';
 import { startUpdates } from './updates.js';
+import './install.js';
 
 const $ = (id) => document.getElementById(id),
   { THREE } = W,

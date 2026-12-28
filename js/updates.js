@@ -15,7 +15,7 @@ export async function startUpdates() {
     });
     const offerUpdate = (worker) => {
       waiting = worker;
-      $('update').hidden = false;
+      $('updateBox').hidden = false;
     };
     if (reg.waiting && navigator.serviceWorker.controller) offerUpdate(reg.waiting);
     reg.addEventListener('updatefound', () => {
@@ -37,6 +37,7 @@ export async function startUpdates() {
     // No offline play here. The game still works online.
   }
 }
+$('updateLater').onclick = () => ($('updateBox').hidden = true); // offered again next time the game opens
 $('update').onclick = () => {
   asked = true;
   $('update').textContent = 'Updating…';

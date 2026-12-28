@@ -154,6 +154,19 @@ h1 {
   font-size: 15px;
   color: #dbe3ff;
 }
+#updateBox {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+#updateBox p {
+  flex: 1;
+}
+.text {
+  background: none;
+  color: var(--chalk);
+  text-decoration: underline;
+}
 #count {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

@@ -41,6 +41,12 @@ Clear the floor, play with a grown-up nearby, and look up when you walk.
 
 No accounts, ads, analytics or outside services. The camera picture is shrunk to a few pixels on the phone to read colours, then thrown away. Nothing is saved or sent.
 
+## Install it like an app
+
+On Android, open the site in Chrome and tap **Install the app** on the start screen. It gets its own icon and then works offline, including AR.
+
+Each published build gets its own offline cache, named after the contents of its files. The new build downloads in the background and waits. The start screen offers **Update**, so nobody is switched in the middle of a round, and the old cache is then deleted. A build that changes nothing in the game, such as a README edit, doesn't ask anyone to update. The start screen shows the GitHub build number.
+
 ## Tests and publishing
 
 ```

@@ -19,11 +19,12 @@ for (const name of [
   'icon-512.png',
   'js',
   'fonts',
+  'shots',
 ])
   cpSync(new URL(name, root), new URL(name, out), { recursive: true });
 
 const files = readdirSync(out, { recursive: true, withFileTypes: true })
-  .filter((f) => f.isFile() && f.name !== 'sw.js' && !f.name.startsWith('LICENSE'))
+  .filter((f) => f.isFile() && f.name !== 'sw.js' && !f.name.startsWith('LICENSE') && !f.parentPath.endsWith('shots'))
   .map((f) => `${f.parentPath}/${f.name}`.split('/_site/')[1].replace(/^\/+/, ''))
   .sort();
 const stamp = (name, from, to) => {
