@@ -1061,12 +1061,88 @@ tr.total td {
   border-top: 3px solid var(--cobalt);
   font-weight: 700;
 }
-@media (max-height: 700px) {
+/* The start screen fits a phone without scrolling: the smaller the screen, the less decoration */
+#updateBox:not([hidden]) ~ #roundBox,
+#updateBox:not([hidden]) ~ #reportBox,
+#roundBox:not([hidden]) ~ #reportBox {
+  display: none; /* one message at a time */
+}
+#rooms canvas {
+  object-fit: cover;
+}
+.board {
+  max-height: 100%;
+  flex: none;
+  overflow-y: auto; /* only with very large text */
+}
+@media (max-height: 960px) {
   .title {
-    padding-top: 18px;
+    /* the fade runs on behind the panel when space is short */
+    padding: 18px 20px 72px;
+    margin-bottom: -60px;
+    background: linear-gradient(#14297cf5, #1f3fb8e6 60%, #1f3fb800);
+  }
+  .title h1 {
+    font-size: clamp(32px, 9.6vw, 52px);
+  }
+  .title p {
+    margin-top: 6px;
+    font-size: 16px;
+  }
+  .board {
+    gap: 8px;
+    padding: 14px 16px 6px;
+  }
+  .board .small {
+    font-size: 14px;
+    line-height: 1.35;
+  }
+  .seg:not(.light),
+  .three {
+    padding: 3px;
+  }
+  .seg:not(.light) button,
+  .three button {
+    min-height: 44px;
+    padding-block: 4px;
+  }
+  .board .go {
+    min-height: 54px;
+    margin-bottom: 4px;
+  }
+  .board h2 {
+    margin-top: 0;
+    font-size: 16px;
   }
   #rooms canvas {
     aspect-ratio: 1.6;
+    margin-bottom: 4px;
+  }
+  .board footer {
+    min-height: 24px;
+  }
+}
+@media (max-height: 700px) and (min-height: 521px) {
+  .title {
+    padding: 14px 20px 60px;
+    margin-bottom: -52px;
+  }
+  .title h1 {
+    font-size: 30px;
+  }
+  .title p,
+  #rooms canvas,
+  .board h2 {
+    display: none;
+  }
+  .board {
+    gap: 6px;
+    padding-top: 12px;
+  }
+  #rooms button {
+    background: var(--deep);
+    min-height: 44px;
+    padding: 4px;
   }
 }
 @media (max-height: 520px) {

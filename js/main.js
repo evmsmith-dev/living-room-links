@@ -655,7 +655,7 @@ $('ar').onclick = async () => {
       menu();
       if (S.kept)
         $('arNote').textContent =
-          `AR stopped. That happens when the screen locks or another app opens. Tap Play in my room and scan again to carry on from hole ${S.kept.length + 1}.`;
+          `AR stops when the screen locks or another app opens. Tap Play in my room and scan again to carry on from hole ${S.kept.length + 1}.`;
     });
   } catch {
     $('arNote').textContent =
@@ -905,7 +905,7 @@ function offerRound() {
   $('roundBox').hidden = !usable;
   if (usable)
     $('roundBox').firstElementChild.textContent =
-      `You played ${r.scores.length} of ${r.total} holes in ${r.ar ? 'your room' : `the ${ROOMS[r.room].name.toLowerCase()}`}.${r.ar ? ' Scan it again to carry on.' : ''}`;
+      `You played ${r.scores.length} of ${r.total} holes in ${r.ar ? 'your room' : `the ${ROOMS[r.room].name.toLowerCase()}`}.`;
   showBest();
 }
 function showBest() {
@@ -1750,7 +1750,7 @@ canAR().then((ok) => {
   $('ar').hidden = !ok;
   if (S.phase === 'menu') offerRound();
   $('arNote').textContent = ok
-    ? 'Clear the floor, play with a grown-up nearby, and look up when you walk. The camera picture stays on this phone.'
+    ? 'Clear the floor, have a grown-up nearby, and look up as you walk. The camera picture stays on this phone.'
     : window.top !== window
       ? 'This preview can’t use the camera. Try a practice room here. Your own room works once the game is on its own site.'
       : 'To play in your own room, open the game in Chrome on an Android phone that supports AR.';

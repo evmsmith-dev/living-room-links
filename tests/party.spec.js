@@ -211,3 +211,46 @@ test('the scorecard fits on one screen', async ({ page }) => {
     }
   }
 });
+
+test('the start screen fits without scrolling, whatever it has to say', async ({ page }) => {
+  for (const [width, height] of [
+    [412, 798],
+    [390, 760],
+    [412, 730],
+    [360, 640],
+    [412, 915],
+  ]) {
+    await page.setViewportSize({ width, height });
+    for (const state of ['plain', 'full', 'party']) {
+      const box = await page.evaluate((state) => {
+        const $ = (id) => document.getElementById(id);
+        $('ar').hidden = false;
+        $('arNote').textContent =
+          state === 'full'
+            ? 'AR stops when the screen locks or another app opens. Tap Play in my room and scan again to carry on from hole 10.'
+            : 'Clear the floor, have a grown-up nearby, and look up as you walk. The camera picture stays on this phone.';
+        $('bestLine').hidden = state === 'party';
+        $('bestLine').textContent = 'Your best for 9 holes on Normal: 12 under par';
+        $('partyLine').hidden = state !== 'party';
+        $('partyLine').textContent = 'Asher, Dad, Mia  Edit';
+        $('install').hidden = state === 'plain';
+        for (const id of ['updateBox', 'roundBox', 'reportBox']) $(id).hidden = state === 'plain';
+        $('updateBox').hidden = state !== 'party';
+        $('roundBox').firstElementChild.textContent = 'You played 8 of 9 holes in the living room.';
+        const b = document.querySelector('.board'),
+          words = [...document.querySelectorAll('.title > *')].map((q) => q.getBoundingClientRect().bottom),
+          r = b.getBoundingClientRect(),
+          last = $('build').getBoundingClientRect();
+        return {
+          scroll: b.scrollHeight - b.clientHeight,
+          clear: r.top > Math.max(...words) + 4,
+          bottom: last.bottom <= innerHeight,
+          wide: b.scrollWidth - b.clientWidth,
+        };
+      }, state);
+      if (process.env.SHOTS)
+        await page.screenshot({ path: `${process.env.SHOTS}/start-${width}x${height}-${state}.png` });
+      expect.soft(box, `${state} on ${width} by ${height}`).toEqual({ scroll: 0, clear: true, bottom: true, wide: 0 });
+    }
+  }
+});
