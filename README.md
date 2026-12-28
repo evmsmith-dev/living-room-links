@@ -52,9 +52,12 @@ Rolling, drops and steps follow real gravity and friction. Hitting a rail costs 
 - **Names:** while you scan, the game names what it sees, such as Couch or Stairs. Tap a name to change it, or to say nothing's there. The names are guesses from size and shape. You can choose from 22 names. Plants, lamps, TVs, baskets and walls are only ever gone around, cushions and pet beds become hills, and a person or pet is left out.
 - **Favorites:** tap a yellow or orange thing and choose **Use this one**, and it gets a hole if there's room. The label says so either way. You can pick up to three. Without favorites, every course still uses at least one climb or drop when one fits.
 - **Colors:** the dots show what each part of the room could become: green for clear floor, yellow for a ramp or hill, orange for a climb or drop, purple for something to go around, pink for stairs and light blue for a rug. White hasn't been worked out yet.
+- **Scanning guide:** arrows on the floor point to parts you haven't scanned, and a note says how many good holes fit so far.
 - **Practice rooms:** any device. Drag the furniture and the course changes around it.
 
-Choose **Easy**, **Normal** or **Tricky** on the start screen. Easy has wider lanes, bigger cups and less in the way. Tricky has narrower lanes, more hidden cups and extra walls.
+Choose **Easy**, **Normal** or **Tricky** on the start screen. Easy has wider lanes, bigger cups and less in the way. Tricky has narrower lanes, more hidden cups and extra walls. On Easy, a dotted line shows where the ball will roll and bounce for the first second or so. It turns yellow when the putt would go in.
+
+If you close the game partway through a solo round, **Carry on** picks it up for the next day. In your own room you scan again, and get new holes for the rest. The game also remembers your best solo score for each level and number of holes.
 
 Pull back and let go to putt. On a keyboard, aim with the arrow keys and putt with Space.
 
@@ -76,7 +79,7 @@ Names are never stored. They're gone when the game is closed.
 
 No accounts, ads, analytics or outside services. The camera picture is shrunk to a few pixels on the phone to read colours, then thrown away. Nothing is sent anywhere.
 
-The phone remembers a few choices, such as the number of holes. **Something's wrong** saves a problem report on the phone: the heights and average colours of 6 cm squares, the course, and what you said went wrong. It has no photos and no players' names. It leaves the phone only if you share it, and you can delete it from the start screen.
+The phone remembers a few choices, such as the number of holes, plus an unfinished solo round and your best scores. **Something's wrong** saves a problem report on the phone: the heights and average colours of 6 cm squares, the course, and what you said went wrong. It has no photos and no players' names. It leaves the phone only if you share it, and you can delete it from the start screen.
 
 To replay a report: `npm run report -- living-room-links-report.txt`
 
@@ -112,6 +115,8 @@ Every change to `main` runs the tests. The site updates only if they pass. In th
 - `js/ar.js`: depth, light, colour and floor tracking
 - `js/rooms.js`: the practice rooms
 - `js/world.js`: everything drawn in 3D
+- `js/guide.js`: finds unscanned floor and counts the holes that fit
+- `js/round.js`: remembers an unfinished round and best scores
 - `js/party.js`: turn order, scores and prizes for a party
 - `js/main.js`: the flow of a game
 - `js/vendor/three.js`: three.js 0.186.1, MIT licence

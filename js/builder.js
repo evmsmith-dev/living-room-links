@@ -1,6 +1,7 @@
 // Designs courses on a second thread, so the picture never freezes while a phone thinks.
 import { RoomMap } from './room-map.js';
 import { designCourse, landOn, usesOf, stairsReady, wishFor, seeded } from './course.js';
+import { gapsIn, goodHoles } from './guide.js';
 import { nameThings, stairsIn } from './found.js';
 
 // ---- The jobs themselves, which run on either thread ----
@@ -12,12 +13,20 @@ const jobs = {
     delete R.map;
     return { holes, R };
   },
-  look({ map }) {
+  look({ map, plan }) {
     const R = map.read();
     const stairs = stairsIn(R),
       found = nameThings(R, stairs);
     for (const f of found) if (f.wanted) f.fits = !!wishFor(R, f.wanted.cells, seeded(1));
-    return { found, use: usesOf(R, found, stairs), stairs, saw: R.sawStairs, ready: !!stairs && stairsReady(R) };
+    return {
+      found,
+      use: usesOf(R, found, stairs),
+      stairs,
+      saw: R.sawStairs,
+      ready: !!stairs && stairsReady(R),
+      gaps: gapsIn(R),
+      good: plan ? goodHoles(map, plan.count, plan.level) : null,
+    };
   },
 };
 const inWorker = typeof document === 'undefined' && typeof self !== 'undefined' && !!self.postMessage;
@@ -93,4 +102,5 @@ export async function design(map, options, say) {
   return got;
 }
 // Names what has been scanned so far, and says what each square could become. Gives null if it's still busy.
-export const look = async (map) => (waiting.size ? null : run('look', { map }));
+// With a plan it also counts the good holes there's room for, which takes longer.
+export const look = async (map, plan) => (waiting.size ? null : run('look', { map, plan }));

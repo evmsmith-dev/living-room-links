@@ -1046,6 +1046,7 @@ export function buildHole(R, c, used, rand, L = LEVELS[1]) {
     humps: c.humps || null, // smooth hills, which have no edges to cut or fly off
     land: landOn(R),
     cupR: L.cup,
+    again: !!c.again,
     tee: path[0],
     cup: path.at(-1),
     parts: [],

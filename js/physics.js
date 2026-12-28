@@ -493,7 +493,7 @@ function step(h, b, t) {
           b.vz += (dz / e) * kick;
           b.kicks = (b.kicks || 0) + 1;
           b.boing = true;
-          o.lit = t;
+          if (!b.dream) o.lit = t;
         }
       } else if (swings(o)) {
         shapes(o, t).forEach((s, i) => {
@@ -624,6 +624,21 @@ export function rollAll(h, balls, dt, t) {
   if (!balls.some((b) => b.moving)) first.left = 0;
 }
 export const HUB = 0.035; // the middle of the spinner
+// Where a putt would go, for the aim line on Easy: points along the way, for the next second and a half or so
+export function foresee(h, b, dir, power, t) {
+  const c = { ...b, dream: true, left: 0 },
+    out = [];
+  putt(c, ...dir, power);
+  let last = [c.x, c.z];
+  for (let k = 0; k < 100 && c.moving && out.length < 40; k++) {
+    roll(h, c, 1 / 60, t + k / 60);
+    if (c.tube || c.out) continue;
+    if (Math.hypot(c.x - last[0], c.z - last[1]) < 0.07) continue;
+    last = [c.x, c.z];
+    out.push([c.x, c.y, c.z]);
+  }
+  return { points: out, holed: c.in };
+}
 // A resting ball gets nudged on if a moving part reaches it
 export function wake(h, b, t) {
   if (b.moving || b.in || b.y > h.deckH + 0.2) return;

@@ -4,8 +4,9 @@ import { field, surfaceAt } from './course.js';
 import * as builder from './builder.js';
 import { NAMES, USES, CHOICES, FLOORS, GONE, BARE, SOLID, thingAt } from './found.js';
 import { pack } from './report.js';
+import { keepRound, dropRound, lastRound, bestFor, tryBest } from './round.js';
 import { ROOMS, copyRoom, mapRoom } from './rooms.js';
-import { newBall, putt, roll, rollAll, rattle, wake, rescue } from './physics.js';
+import { newBall, putt, roll, rollAll, foresee, rattle, wake, rescue } from './physics.js';
 import * as W from './world.js';
 import { canAR, startAR } from './ar.js';
 import * as sound from './sound.js';
@@ -571,20 +572,25 @@ function faceCup() {
   S.keys.a = Math.atan2(q[0] - b.x, q[1] - b.z);
 }
 
-function playRoom(r) {
+// old is an unfinished round to carry on with
+function playRoom(r, old = null) {
   sound.wakeSound();
   S.eyes = null;
+  S.roomAt = r;
   S.room = copyRoom(ROOMS[r]);
-  S.seed = 1 + ((Math.random() * 1000) | 0);
-  S.scores = [];
+  S.seed = old ? old.seed : 1 + ((Math.random() * 1000) | 0);
+  S.scores = old ? old.scores : [];
   S.kept = S.keptParty = null;
-  gather();
+  if (old) {
+    S.party = null;
+    old.things?.forEach(([x, z], i) => S.room.things[i] && Object.assign(S.room.things[i], { x, z }));
+  } else gather();
   W.things.night = false;
   lampLabel();
   S.phase = 'build';
   screen('');
   W.clearHole();
-  buildRoom().then((n) => n && S.phase === 'build' && startHole(0));
+  buildRoom().then((n) => n && S.phase === 'build' && startHole(S.scores.length));
 }
 function buildRoom(quiet) {
   map.marks = [];
@@ -627,6 +633,7 @@ function menu() {
   W.showScan(null);
   label([]);
   offerReport();
+  offerRound();
   W.hideBehind(null);
   screen('start');
 }
@@ -666,6 +673,9 @@ $('ar').onclick = async () => {
   S.seen = [];
   S.stairs = false;
   S.sightings = 0;
+  S.gaps = [];
+  S.good = null;
+  S.looks = 0;
   S.lookedAt = S.hintTill = 0;
   S.scores = S.kept || [];
   if (S.keptParty) S.party = S.keptParty;
@@ -697,6 +707,7 @@ $('scanGo').onclick = () => {
     return;
   }
   S.phase = 'build';
+  W.showWays([], 0);
   screen('');
   design().then((n) => {
     if (n === null || S.phase !== 'build') return;
@@ -736,7 +747,9 @@ function label(found) {
   });
 }
 // Each look is a fresh guess, so keep the name a thing has had most often, and wait until it's been seen twice
-function settle({ found, use, stairs: seen, saw, ready }) {
+function settle({ found, use, stairs: seen, saw, ready, gaps, good }) {
+  S.gaps = gaps;
+  if (good !== null) S.good = good;
   // Stairs must be seen more than once to be remembered, and are forgotten if they stop showing up
   S.sightings = Math.max(0, Math.min(6, (S.sightings || 0) + (saw ? 1 : -1)));
   if (saw && S.sightings > 1) map.stairs = seen;
@@ -886,6 +899,36 @@ try {
 } catch {
   // nothing kept from last time
 }
+// ---- Carrying on, and best scores ----
+const LEVEL = ['Easy', 'Normal', 'Tricky'];
+function offerRound() {
+  const r = lastRound(),
+    usable = r && !S.kept && (r.ar ? !$('ar').hidden : ROOMS[r.room]);
+  $('roundBox').hidden = !usable;
+  if (usable)
+    $('roundBox').firstElementChild.textContent =
+      `You played ${r.scores.length} of ${r.total} holes in ${r.ar ? 'your room' : `the ${ROOMS[r.room].name.toLowerCase()}`}.${r.ar ? ' Scan it again to carry on.' : ''}`;
+  showBest();
+}
+function showBest() {
+  const best = crew.on ? null : bestFor(S.level, S.count);
+  $('bestLine').hidden = best === null;
+  $('bestLine').textContent = `Your best for ${S.count} holes on ${LEVEL[S.level]}: ${versusPar(best || 0)}`;
+}
+$('roundGo').onclick = () => {
+  const r = lastRound();
+  if (!r) return offerRound();
+  choose(r.count);
+  setLevel(r.level);
+  if (!r.ar) return playRoom(r.room, r);
+  S.kept = r.scores;
+  S.keptParty = null;
+  $('ar').click();
+};
+$('roundDrop').onclick = () => {
+  dropRound();
+  offerRound();
+};
 function offerReport() {
   $('reportBox').hidden = !report;
 }
@@ -985,14 +1028,17 @@ function scanning(t) {
   if (t - S.lookedAt > 2 && $('what').hidden) {
     S.lookedAt = t;
     const fixes = map.fixes;
-    builder.look(map).then(
+    // counting holes is harder work, so only do it now and then, once there's floor for one
+    const plan = map.clearArea() >= NEED && S.looks++ % 3 === 0 ? { count: S.count, level: S.level } : null;
+    builder.look(map, plan).then(
       // skip an answer from before the player's latest correction
       (now) => now && S.phase === 'scan' && $('what').hidden && fixes === map.fixes && settle(now),
       () => {}, // the next look may work
     );
   }
   const k = Math.min(1, map.clearArea() / NEED);
-  meter(k);
+  // half the bar is enough floor for one hole, and the rest is room for all of them
+  meter(k < 1 ? k / 2 : 0.5 + 0.5 * Math.min(1, (S.good || 0) / S.count));
   $('scanGo').disabled = k < 1;
   if (performance.now() < S.hintTill) return;
   const tight = S.found.find((f) => f.wanted && f.fits === false);
@@ -1009,13 +1055,44 @@ function scanning(t) {
           ? 'Found your stairs! Now show me more clear floor, until the bar is full.'
           : 'Found your stairs! Now look slowly over the floor in front of them, so the ball has somewhere to land.'
         : 'Look slowly over the floor and along the furniture. The colors show what each part could become.'
-      : S.stairs
-        ? S.ready
-          ? 'Found your stairs! They’ll be one of your holes. Tap a name if it’s wrong, or build it now.'
-          : 'To play your stairs, look slowly over the floor in front of them. Or build a course without them.'
-        : S.eyes.depth
-          ? 'That’s enough for a course. Tap a name if it’s wrong. Tap a book or toy I missed to add it.'
-          : 'That’s enough for a course. Keep looking around for more holes, or build it now.';
+      : S.stairs && !S.ready
+        ? 'To play your stairs, look slowly over the floor in front of them. Or build a course without them.'
+        : S.eyes.depth && Math.floor(t / 7) % 3 === 2
+          ? 'Tap a name if it’s wrong. Tap a book or toy I missed to add it.'
+          : (S.stairs ? 'Found your stairs! They’ll be one of your holes. ' : '') + roomFor();
+}
+
+// How the scan is going, in holes
+function roomFor() {
+  const n = S.good;
+  if (n === null) return 'That’s enough floor to start. Counting how many holes fit…';
+  if (n >= S.count) return `There’s room for all ${S.count} holes. Build it when you’re ready!`;
+  const more = S.gaps.length ? `Follow the arrows for ${S.count}` : 'Clear some floor for more';
+  return n
+    ? `Room for ${n} good ${n === 1 ? 'hole' : 'holes'} so far. ${more}, or build now.`
+    : `Only room for short holes so far. ${more}, or build now.`;
+}
+// Points the way to floor that hasn't been scanned: arrows on the floor, and a sign when they're out of sight
+const sight = new THREE.Vector3();
+function guide(t) {
+  const on = S.phase === 'scan' && $('what').hidden && $('report').hidden && !(S.good >= S.count),
+    c = eyeCam(),
+    lens = c.cameras?.[0] || c,
+    // the nearest to where the phone is looking comes first
+    list = (on ? S.gaps : [])
+      .map((g) => {
+        W.root.localToWorld(sight.set(g.at[0], 0, g.at[1])).applyMatrix4(lens.matrixWorldInverse);
+        const [x, z] = [sight.x, sight.z];
+        sight.applyMatrix4(lens.projectionMatrix);
+        return { ...g, x, turn: Math.abs(Math.atan2(x, -z)), seen: z < -0.2 && Math.abs(sight.x) < 1 };
+      })
+      .sort((a, b) => a.turn - b.turn);
+  W.showWays(list, t);
+  const lost = list.length && !list.some((g) => g.seen) && map.clearArea() > 0.5;
+  $('way').hidden = !lost;
+  if (!lost) return;
+  $('way').className = list[0].x > 0 ? 'right' : '';
+  $('way').firstElementChild.textContent = 'More floor';
 }
 
 // ---- Aiming: pull back and let go ----
@@ -1093,6 +1170,7 @@ function aimFrom(dx, dy) {
   S.aim = { dir: [x, z], power: Math.min(1, (len - 10) / Math.min(230, innerHeight * 0.3)) };
   const now = Math.round(S.aim.power * 10);
   if (now !== was) sound.blip(now);
+  S.linedAt = 0;
   W.aimArrow(S.ball, S.aim.dir, S.aim.power);
 }
 // While scanning, tapping a thing makes sure it's used. Tapping it again takes that back.
@@ -1196,10 +1274,12 @@ addEventListener('keydown', (e) => {
 const choose = (n) => {
   S.count = n;
   for (const b of $('count').children) b.ariaPressed = +b.dataset.n === n;
+  showBest();
 };
 const setLevel = (n) => {
   S.level = n;
   for (const b of $('level').children) b.ariaPressed = +b.dataset.n === n;
+  showBest();
 };
 try {
   const n = +localStorage.getItem('links-holes');
@@ -1375,6 +1455,19 @@ function finish(skipped) {
     return;
   }
   S.scores.push({ name: h.name, par: h.par, strokes: S.strokes });
+  // so closing the game doesn't lose the round
+  if (S.scores.length < S.holes.length)
+    keepRound({
+      ar: !!S.eyes,
+      room: S.eyes ? null : S.roomAt,
+      things: S.eyes ? null : S.room.things.map((q) => [q.x, q.z]),
+      seed: S.seed,
+      count: S.count,
+      level: S.level,
+      total: S.holes.length,
+      scores: S.scores,
+    });
+  else dropRound();
   S.phase = 'done';
   if (!skipped) celebrate(h);
   $('doneTitle').textContent = skipped ? 'On to the next one' : RESULT(S.strokes, n);
@@ -1398,6 +1491,7 @@ function card() {
   $('card').classList.toggle('many', !!S.party);
   $('home').textContent = S.eyes ? 'Leave AR' : 'Pick another room';
   $('cardList').hidden = $('awards').hidden = !S.party;
+  $('bestNote').hidden = !!S.party;
   if (S.party) {
     partyCard();
     screen('card');
@@ -1407,6 +1501,14 @@ function card() {
   const sum = (k) => S.scores.reduce((a, s) => a + s[k], 0),
     n = sum('strokes') - sum('par');
   $('cardTitle').textContent = n < 0 ? `${-n} under par` : n ? `${n} over par` : 'Level par';
+  const set = `${S.scores.length} holes on ${LEVEL[S.level]}`,
+    { old, better } = tryBest(S.level, S.scores.length, n);
+  $('bestNote').textContent =
+    old === null
+      ? `Saved as your first score for ${set}.`
+      : better
+        ? `A new best for ${set}! It was ${versusPar(old)}.`
+        : `Your best for ${set} is ${versusPar(old)}.`;
   $('rows').replaceChildren(
     ...[...S.scores.map((s, i) => [i + 1, s.name, s.par, s.strokes]), ['', 'Total', sum('par'), sum('strokes')]].map(
       (r, i, all) => {
@@ -1433,6 +1535,12 @@ function card() {
 
 // While aiming, the power bar takes the place of the message
 let barAt = -1;
+// On Easy, dots show where the ball would go. Moving obstacles keep moving, so it's worked out again as they do.
+function aimLine(t) {
+  if (S.phase !== 'aim' || !S.aim || S.level !== 0 || t - (S.linedAt || 0) < 0.09) return;
+  S.linedAt = t;
+  W.aimLine(foresee(S.holes[S.at], S.ball, S.aim.dir, S.aim.power, t));
+}
 function powerBar() {
   const p = S.phase === 'aim' && S.aim ? Math.round(S.aim.power * 100) : -1;
   if (p === barAt) return;
@@ -1519,6 +1627,7 @@ export function tick(ms, frame) {
     if (S.phase === 'find' || S.phase === 'scan') {
       scanning(t);
       placeLabels();
+      guide(t);
     } else if (S.eyes.night !== W.things.night) {
       W.things.night = S.eyes.night;
       if (S.phase === 'aim' && S.eyes.night) tip('The room got dark, so the fireflies came out.', 5000);
@@ -1624,6 +1733,7 @@ export function tick(ms, frame) {
   S.lostAt = S.eyes?.lost && S.phase !== 'find' ? S.lostAt || t : 0;
   $('lost').hidden = !(S.lostAt && t - S.lostAt > 0.7);
   findBall(playing && $('lost').hidden);
+  aimLine(t);
   powerBar();
   demo(t);
   sound.music(playing || ['done', 'pass', 'wait'].includes(S.phase));
@@ -1640,6 +1750,7 @@ startUpdates();
 W.renderer.setAnimationLoop(tick);
 canAR().then((ok) => {
   $('ar').hidden = !ok;
+  if (S.phase === 'menu') offerRound();
   $('arNote').textContent = ok
     ? 'Clear the floor, play with a grown-up nearby, and look up when you walk. The camera picture stays on this phone.'
     : window.top !== window

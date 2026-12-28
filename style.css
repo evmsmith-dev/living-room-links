@@ -423,12 +423,14 @@ h3 {
 }
 
 #updateBox:not([hidden]),
+#roundBox:not([hidden]),
 #reportBox:not([hidden]) {
   display: flex;
   align-items: center;
   gap: 8px;
 }
 #updateBox p,
+#roundBox p,
 #reportBox p {
   flex: 1;
 }
@@ -532,6 +534,43 @@ h3 {
 #names button.sure {
   background: var(--chalk);
   color: var(--cobalt);
+}
+#way:not([hidden]) {
+  position: absolute;
+  top: 42%;
+  left: 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px 10px 12px;
+  border-radius: 24px;
+  background: var(--cobalt);
+  color: var(--chalk);
+  font-weight: 700;
+  pointer-events: none;
+}
+#way::before {
+  content: '';
+  width: 12px;
+  height: 12px;
+  margin-left: 4px;
+  border: solid currentColor;
+  border-width: 0 0 4px 4px;
+  transform: rotate(45deg);
+}
+#way.right {
+  left: auto;
+  right: 12px;
+  flex-direction: row-reverse;
+  padding: 10px 12px 10px 16px;
+}
+#way.right::before {
+  margin: 0 4px 0 0;
+  transform: rotate(225deg);
+}
+#bestNote {
+  text-align: center;
+  font-weight: 700;
 }
 #names small {
   display: block;

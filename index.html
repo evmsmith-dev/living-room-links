@@ -31,6 +31,11 @@
             <button class="plain" id="update">Update</button>
             <button class="text" id="updateLater">Later</button>
           </div>
+          <div id="roundBox" hidden>
+            <p></p>
+            <button class="plain" id="roundGo">Carry on</button>
+            <button class="text" id="roundDrop">Forget it</button>
+          </div>
           <div id="reportBox" hidden>
             <p>Your problem report is ready.</p>
             <button class="plain" id="reportSend">Share it</button>
@@ -51,6 +56,7 @@
             <button data-n="1" aria-pressed="true">Normal</button>
             <button data-n="2" aria-pressed="false">Tricky</button>
           </div>
+          <p class="small" id="bestLine" hidden></p>
           <button class="go" id="ar" hidden>
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path
@@ -72,10 +78,11 @@
 
       <section id="scan" hidden>
         <div id="names"></div>
+        <p id="way" hidden><span></span></p>
         <p class="tip" id="scanTip" role="status"></p>
         <div class="bar">
           <ul id="key" aria-label="What the colors mean"></ul>
-          <div id="meter" role="progressbar" aria-label="Clear floor found" aria-valuemin="0" aria-valuemax="100">
+          <div id="meter" role="progressbar" aria-label="Scan progress" aria-valuemin="0" aria-valuemax="100">
             <i></i>
           </div>
           <button class="go" id="scanGo">This is the floor</button>
@@ -200,6 +207,7 @@
           </thead>
           <tbody id="rows"></tbody>
         </table>
+        <p id="bestNote" hidden></p>
         <dl id="awards" hidden></dl>
         <button class="go" id="again">Play it again</button>
         <button class="plain" id="home">Pick another room</button>

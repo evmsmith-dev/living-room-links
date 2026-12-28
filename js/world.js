@@ -1212,8 +1212,74 @@ const flies = new THREE.Points(
 );
 flies.frustumCulled = false;
 root.add(ballMesh, halo, ghost, torch, arrow, flies);
+// The aim line on Easy: dots along the way the ball would go
+const spot = Object.assign(document.createElement('canvas'), { width: 64, height: 64 }),
+  pen = spot.getContext('2d');
+for (const [r, c] of [
+  [31, '#0d1c5a'],
+  [22, '#ffffff'],
+]) {
+  pen.fillStyle = c;
+  pen.beginPath();
+  pen.arc(32, 32, r, 0, 7);
+  pen.fill();
+}
+const line = new THREE.InstancedMesh(
+  new THREE.PlaneGeometry(0.042, 0.042).rotateX(-Math.PI / 2),
+  new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(spot), transparent: true, depthTest: false }),
+  40,
+);
+line.frustumCulled = line.visible = false;
+line.renderOrder = 7;
+root.add(line);
+const plain = new THREE.Color('#ffffff'),
+  good = new THREE.Color('#ffd23f');
+export const lineDots = () => (line.visible ? line.count : 0);
+export function aimLine({ points, holed }) {
+  arrow.visible = points.length < 2; // the dots say it all
+  line.visible = points.length > 0;
+  line.count = points.length;
+  points.forEach(([x, y, z], i) => {
+    const s = 1 - (0.4 * i) / 40;
+    line.setMatrixAt(i, M.makeScale(s, s, s).setPosition(x, y + LIFT + 0.006, z));
+    line.setColorAt(i, holed ? good : plain);
+  });
+  line.instanceMatrix.needsUpdate = true;
+  if (line.instanceColor) line.instanceColor.needsUpdate = true;
+}
+// Arrows on the floor while scanning, toward floor that hasn't been seen yet
+const ways = Array.from({ length: 3 }, () => {
+  const g = new THREE.Group();
+  for (let i = 0; i < 3; i++) {
+    const m = new THREE.Mesh(
+      dartGeo,
+      new THREE.MeshBasicMaterial({ color: '#1f3fb8', transparent: true, depthTest: false }),
+    );
+    m.scale.setScalar(3.4);
+    m.renderOrder = 7;
+    g.add(m);
+  }
+  g.visible = false;
+  root.add(g);
+  return g;
+});
+export function showWays(list, t) {
+  ways.forEach((g, k) => {
+    const q = list[k];
+    g.visible = !!q;
+    if (!q) return;
+    g.position.set(q.at[0], 0.03, q.at[1]);
+    g.rotation.y = Math.atan2(-q.way[0], -q.way[1]);
+    g.children.forEach((m, i) => {
+      const f = calm ? (i + 0.5) / 3 : (i / 3 + t * 0.5) % 1;
+      m.position.z = 0.1 - f * 0.5;
+      m.material.opacity = Math.sin(f * Math.PI);
+    });
+  });
+}
 export function aimArrow(b, dir, power) {
   arrow.visible = !!dir;
+  if (!dir) line.visible = false;
   if (!dir) return;
   arrow.position.set(b.x, b.y + 0.03, b.z);
   arrow.rotation.y = Math.atan2(-dir[0], -dir[1]);

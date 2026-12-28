@@ -471,3 +471,90 @@ test('easy, a saved problem report, and sharing it', async ({ page }) => {
   await page.getByRole('button', { name: 'Delete' }).click();
   await expect(page.locator('#reportBox')).toBeHidden();
 });
+
+test('closing the game keeps the round, and Easy shows where the ball will go', async ({ page }) => {
+  test.setTimeout(300_000);
+  await page.goto('/');
+  await expect(page.locator('#roundBox')).toBeHidden();
+  await page.getByRole('button', { name: '4 holes' }).click();
+  await page.getByRole('button', { name: 'Easy' }).click();
+  await page.getByRole('button', { name: 'Living room' }).click();
+  await expect(page.locator('#play')).toBeVisible({ timeout: 30_000 });
+  await page.waitForTimeout(2500);
+  const [x, y] = await page.evaluate(() => {
+    const v = window.lab.W.ballMesh.position.clone().project(window.lab.W.camera);
+    return [((v.x + 1) / 2) * innerWidth, ((1 - v.y) / 2) * innerHeight];
+  });
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y + 90, { steps: 4 });
+  await expect.poll(() => page.evaluate(() => window.lab.W.lineDots()), { timeout: 15_000 }).toBeGreaterThan(5);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/aimline.png` });
+  await page.mouse.move(x, y, { steps: 3 });
+  await page.mouse.up();
+  await expect.poll(() => page.evaluate(() => window.lab.W.lineDots())).toBe(0);
+  const names = await page.evaluate(() => window.lab.S.holes.map((h) => h.name));
+  await page.evaluate(() => {
+    window.lab.S.strokes = 3;
+    document.getElementById('skip').onclick();
+  });
+  await page.locator('#next').click();
+  await expect(page.locator('#holeNo')).toHaveText('2');
+  await page.reload();
+  await expect(page.locator('#roundBox')).toContainText('You played 1 of 4 holes in the living room');
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/carry.png` });
+  await page.locator('#roundGo').click();
+  await expect(page.locator('#holeNo')).toHaveText('2', { timeout: 30_000 });
+  // the very same course as before
+  expect(await page.evaluate(() => window.lab.S.holes.map((h) => h.name))).toEqual(names);
+  await finishRound(page, 1);
+  await expect(page.locator('#bestNote')).toContainText('first score for 4 holes on Easy');
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/best.png` });
+  await page.locator('#home').click();
+  await expect(page.locator('#roundBox')).toBeHidden();
+  await expect(page.locator('#bestLine')).toContainText('Your best for 4 holes on Easy');
+});
+
+test('while scanning, arrows and a hole count show what is still missing', async ({ page }) => {
+  test.setTimeout(240_000);
+  const iwer = join(dirname(createRequire(import.meta.url).resolve('iwer/package.json')), 'build/iwer.min.js');
+  await page.addInitScript({ content: readFileSync(iwer, 'utf8') });
+  await page.goto('/');
+  await page.evaluate(pretendPhone);
+  await page.evaluate(() => (document.getElementById('ar').hidden = false));
+  await page.getByRole('button', { name: '9 holes' }).click();
+  await page.getByRole('button', { name: 'Play in my room' }).click();
+  await page.evaluate(() => window.phone.stand(-1.6, 1.2, -1.2, 0.4));
+  await page.waitForTimeout(1000);
+  await page.getByRole('button', { name: 'This is the floor' }).click();
+  for (const at of [
+    [-1.4, 0.8],
+    [-1, 0.4],
+    [-1.6, 0.2],
+  ]) {
+    await page.evaluate((a) => window.phone.stand(-1.6, 1.2, ...a), at);
+    await page.waitForTimeout(1500);
+  }
+  await expect.poll(() => page.evaluate(() => window.lab.S.gaps.length), { timeout: 20_000 }).toBeGreaterThan(0);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/guide1.png` });
+  // Look at the ceiling, where no arrow can show: a sign says which way to turn
+  await page.evaluate(() => window.phone.stand(-1.6, 1.2, -1.7, 1.4, 2.6));
+  await expect(page.locator('#way')).toBeVisible({ timeout: 10_000 });
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/guide2.png` });
+  for (const [x, z] of [
+    [-1.3, 1.3],
+    [1.5, 1.3],
+    [1.7, -0.9],
+    [-1.7, -0.7],
+  ])
+    for (let a = 0; a < 6; a++) {
+      const k = (a * Math.PI) / 3;
+      await page.evaluate((v) => window.phone.stand(...v), [x, z, x + Math.sin(k) * 1.3, z + Math.cos(k) * 1.3]);
+      await page.waitForTimeout(700);
+    }
+  await expect(page.locator('#scanTip')).toContainText(/Room for|room for/i, { timeout: 40_000 });
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/guide3.png` });
+  await page.getByRole('button', { name: 'Build my course' }).click();
+  await expect(page.locator('#play')).toBeVisible({ timeout: 40_000 });
+  await expect(page.locator('#way')).toBeHidden();
+});
