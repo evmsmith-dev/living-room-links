@@ -178,6 +178,27 @@ test('moving furniture changes the course', () => {
     if (h.kind !== 'drop' && h.kind !== 'stairs')
       for (const p of h.path) assert.ok(!map.isThing(at(...p)), 'nothing goes through the moved table');
 });
+test('small spaces still give as many holes as you chose', () => {
+  for (const [w, l] of [
+    [0.9, 2.2],
+    [1, 2],
+    [1.5, 1.5],
+  ])
+    for (const n of [4, 6, 9]) {
+      const r = seeded(n),
+        m = new RoomMap();
+      for (let k = 0; k < 40000; k++) {
+        const x = (r() - 0.5) * (w + 0.3),
+          z = (r() - 0.5) * (l + 0.3),
+          out = Math.abs(x) > w / 2 || Math.abs(z) > l / 2;
+        m.add(x, (out ? 0.4 + r() : 0) + (r() + r() - 1) * 0.02, z, null, 0.02);
+      }
+      const { holes } = designCourse(m, n, n);
+      assert.equal(holes.length, n, `${w} by ${l} m gives ${holes.length} of ${n}`);
+      assert.equal(new Set(holes.map((h) => h.name)).size, n);
+      for (const h of holes) assert.ok(play(h), `${w} by ${l} ${h.name} can be finished`);
+    }
+});
 test('an empty floor, a tiny room and a hopeless one', () => {
   const room = (w, d) => ({ size: [w, d], floor: '#c79a63', wall: '#fff', rugs: [], things: [] });
   assert.ok(course(room(3, 3)).holes.length >= 3);

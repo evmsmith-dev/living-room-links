@@ -1109,8 +1109,12 @@ export function showScan(map) {
   post.count = b;
   dot.instanceMatrix.needsUpdate = post.instanceMatrix.needsUpdate = true;
 }
+const heights = new Float32Array(N * N); // what the stand-ins cover
+let hidden = 0;
 export function hideBehind(R) {
   blocks.visible = !!R;
+  heights.fill(0);
+  hidden = 0;
   if (!R) return;
   let n = 0;
   for (let i = 0; i < N * N && n < 9000; i++) {
@@ -1121,11 +1125,33 @@ export function hideBehind(R) {
       const [t, side] = onStairs(R.stairs, x, z);
       if (t > -0.12 && t < R.stairs.steps * R.stairs.run + 0.06 && Math.abs(side) < R.stairs.half + 0.08) continue;
     }
-    blocks.setMatrixAt(n++, M.makeScale(1, R.tall[i] - 0.04, 1).setPosition(x, 0, z));
+    heights[i] = R.tall[i] - 0.04;
+    blocks.setMatrixAt(n++, M.makeScale(1, heights[i], 1).setPosition(x, 0, z));
   }
   blocks.count = n;
   blocks.instanceMatrix.needsUpdate = true;
 }
+
+// A person who walked through the scan, or a wall measured slightly wrong, would hide the whole course.
+// So whenever the ball or much of the hole can't be seen, stop hiding things and show all of it.
+const covered = (e, x, y, z) => {
+  const n = Math.ceil(Math.hypot(x - e.x, z - e.z) / 0.04);
+  for (let i = 0; i < n; i++) {
+    const k = i / n,
+      c = at(e.x + (x - e.x) * k, e.z + (z - e.z) * k);
+    if (c >= 0 && heights[c] > e.y + (y - e.y) * k) return true;
+  }
+  return false;
+};
+export function keepInSight(eyeWorld, b, h, t) {
+  if (!blocks.count) return;
+  const e = root.worldToLocal(eyeWorld.clone()),
+    spots = [0.2, 0.4, 0.6, 0.8, 1].map((k) => h.path[Math.round((h.path.length - 1) * k)]),
+    lost = spots.filter(([x, z]) => covered(e, x, ground(h, x, z) + 0.05, z)).length;
+  if (covered(e, b.x, b.y + 0.05, b.z) || lost > 1) hidden = t;
+  blocks.visible = !!things.hole && !(hidden && t - hidden < 1.5);
+}
+export const hiding = () => blocks.visible;
 
 const day = new THREE.Color('#cfe3ea'),
   dusk = new THREE.Color('#10142e'),

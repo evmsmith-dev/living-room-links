@@ -49,7 +49,25 @@ export async function startAR(overlay, onEnd) {
   try {
     probe = await session.requestLightProbe();
   } catch {}
-  const eyes = { session, hit: null, depth: false, colour: false, light: null, base: 0, night: false, floorSet: false };
+  const eyes = {
+    session,
+    hit: null,
+    depth: false,
+    colour: false,
+    light: null,
+    lost: false,
+    base: 0,
+    night: false,
+    floorSet: false,
+  };
+  // The phone can move its idea of where zero is. Shift the course to match, so it stays on the same floor.
+  space.addEventListener?.('reset', (e) => {
+    if (!e.transform || anchor) return;
+    root.updateMatrix();
+    root.matrix
+      .premultiply(new THREE.Matrix4().fromArray(e.transform.matrix).invert())
+      .decompose(root.position, root.quaternion, p);
+  });
   let anchor = null,
     anchorStart = null,
     rootStart = null,
@@ -90,6 +108,8 @@ export async function startAR(overlay, onEnd) {
   eyes.tick = (frame, map, sensing) => {
     ticks++;
     const pose = frame.getViewerPose(space);
+    // Without a position, the picture can't line up with the room
+    eyes.lost = !pose || pose.emulatedPosition;
     if (!pose) return;
     const view = pose.views[0];
     if (anchor && frame.trackedAnchors?.has(anchor)) {

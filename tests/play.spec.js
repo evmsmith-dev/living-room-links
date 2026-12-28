@@ -88,7 +88,7 @@ test('moving the furniture redesigns the course', async ({ page }) => {
 });
 
 test('AR: scan a room, play in it, turn the lights off, move a table', async ({ page }) => {
-  test.setTimeout(150_000);
+  test.setTimeout(200_000);
   const iwer = join(dirname(createRequire(import.meta.url).resolve('iwer/package.json')), 'build/iwer.min.js');
   await page.addInitScript({ content: readFileSync(iwer, 'utf8') });
   await page.goto('/');
@@ -203,6 +203,45 @@ test('AR: scan a room, play in it, turn the lights off, move a table', async ({ 
     ),
   ).toBe(true);
 
+  // Someone walked through the scan and left a ghost wall. It must not hide the course.
+  if (await page.evaluate(() => window.lab.S.phase === 'done')) await page.locator('#next').click();
+  await behind();
+  await page.waitForTimeout(600);
+  const seen = await page.evaluate(async () => {
+    const { S, W } = window.lab,
+      R = { ...S.R, thing: S.R.thing.slice(), tall: S.R.tall.slice() },
+      q = S.holes[S.at].path[14],
+      b = S.ball,
+      l = Math.hypot(b.x - q[0], b.z - q[1]);
+    for (let w = -1; w <= 1; w += 0.03) {
+      const x = b.x + ((b.x - q[0]) / l) * 0.6 - ((b.z - q[1]) / l) * w,
+        z = b.z + ((b.z - q[1]) / l) * 0.6 + ((b.x - q[0]) / l) * w,
+        i = Math.floor((z + 6) / 0.06) * 200 + Math.floor((x + 6) / 0.06);
+      R.thing[i] = 1;
+      R.tall[i] = 1.9;
+    }
+    W.hideBehind(R);
+    const start = W.hiding();
+    await new Promise((r) => setTimeout(r, 600));
+    return { start, after: W.hiding() };
+  });
+  expect(seen).toEqual({ start: true, after: false });
+
+  // Turn away: an arrow points back to the ball
+  await expect(page.locator('#find')).toBeHidden();
+  await page.evaluate(() => window.phone.stand(0, 0, 0.1, 5, 1.4));
+  const away = await page.evaluate(async () => {
+    const { THREE } = window.phone,
+      d = window.lab.W.ballMesh
+        .getWorldPosition(new THREE.Vector3())
+        .applyMatrix4(window.phone.roomToWorld.clone().invert());
+    window.phone.stand(0, 0, -d.x * 3, -d.z * 3, 1.4);
+    await new Promise((r) => setTimeout(r, 600));
+    return !document.getElementById('find').hidden;
+  });
+  expect(away).toBe(true);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/ar-find.png` });
+
   // Lights off, lights on
   await page.evaluate(() => (window.phone.light = 0.15));
   await page.waitForFunction(() => window.lab.W.things.night, null, { timeout: 20_000 });
@@ -237,7 +276,18 @@ test('AR: scan a room, play in it, turn the lights off, move a table', async ({ 
   });
   expect(clear).toBe(true);
 
-  await page.getByRole('button', { name: 'Leave' }).click();
+  // The phone locks and AR stops. The scores wait for a new scan.
+  await page.evaluate(() => document.getElementById('skip').onclick());
+  await page.locator('#next').click();
+  const done = await page.evaluate(() => window.lab.S.scores.length);
+  await page.evaluate(() => window.lab.S.eyes.session.end());
+  await expect(page.locator('#start')).toBeVisible();
+  await expect(page.locator('#arNote')).toContainText(`carry on from hole ${done + 1}`);
+  await page.evaluate(() => (document.getElementById('ar').hidden = false));
+  await page.getByRole('button', { name: 'Play in my room' }).click();
+  await expect(page.locator('#scan')).toBeVisible();
+  expect(await page.evaluate(() => window.lab.S.scores.length)).toBe(done);
+  await page.getByRole('button', { name: 'Stop' }).click();
   await expect(page.locator('#start')).toBeVisible();
 });
 

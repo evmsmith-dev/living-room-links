@@ -187,7 +187,7 @@ const SCORE = {
   tower: (c) => (c.tower > 1.1 && c.len > 1.2 && c.bend < 1.6 ? 2 + c.tower + Math.min(c.len, 3) * 0.4 : -1),
   corner: (c) => (c.nook > 2 && c.len > 1.2 && c.bend < 1.8 ? c.nook * 0.7 + Math.min(c.len, 3) * 0.4 : -1),
   tour: (c) => (c.len > 2.8 ? Math.min(c.len, 6.5) : -1),
-  spare: (c) => (c.len > 1.2 && c.bend < 1.7 ? 2 + Math.min(c.len, 3) * 0.5 : -1),
+  spare: (c) => (c.len > 0.65 ? 2 + Math.min(c.len, 3) * 0.5 : -1),
   rug: (c) =>
     c.rug > 0.2 && c.rug < 0.92 && c.len > 1.2 ? 4 - Math.abs(c.rug - 0.55) * 3 + Math.min(c.len, 3) * 0.2 : -1,
 };
@@ -300,7 +300,7 @@ export function designCourse(map, seed = 1, want = 6) {
     rand = seeded(seed),
     roomy = [];
   for (let i = 0; i < N * N; i++) if (R.clear[i] > 0.27) roomy.push(i);
-  if (roomy.length < 60) return { holes: [], R };
+  if (roomy.length < 40) return { holes: [], R };
   // Spots spread across the clear floor
   const spots = [];
   for (let n = 0; n < 44; n++) {
@@ -317,17 +317,17 @@ export function designCourse(map, seed = 1, want = 6) {
   const found = [];
   for (const a of spots.slice(0, 16)) {
     const w = walks(R.clear, a);
-    for (const b of spots) if (w.cost[b] > 1 && w.cost[b] < 7) found.push(describe(R, route(R.clear, w, b)));
+    for (const b of spots) if (w.cost[b] > 0.7 && w.cost[b] < 7) found.push(describe(R, route(R.clear, w, b)));
   }
-  if (!found.length) return { holes: [], R };
   const picked = [];
   // Prefer tees and cups in places no earlier hole has used
+  let apart = 0.6; // how different a hole must be from the others
   const fresh = (c) =>
     picked.reduce((sum, p) => {
       const near = (a, b) => Math.min(0.8, gap(a, b)) - 0.8,
         [t, u, v, w] = [p.path[0], p.path.at(-1), c.path[0], c.path.at(-1)];
       // too much like a hole we already have, forward or backward
-      if (gap(t, v) + gap(u, w) < 0.6 || gap(t, w) + gap(u, v) < 0.6) return -99;
+      if (gap(t, v) + gap(u, w) < apart || gap(t, w) + gap(u, v) < apart) return -99;
       return sum + near(u, w) + near(t, v) * 0.5 + (gap(t, w) + gap(u, v) < 1 ? -3 : 0);
     }, 0);
   const take = (kind) => {
@@ -341,7 +341,7 @@ export function designCourse(map, seed = 1, want = 6) {
     if (!best || best.t < -20) return;
     const taken = picked.map((p) => p.feature),
       feature = kind === 'rug' ? 'rug' : FEATURE[kind] || FILL.find((f) => !taken.includes(f));
-    if (feature) picked.push({ ...best.c, kind, feature });
+    if (feature) picked.push({ ...best.c, kind, feature, again: !apart });
   };
   const drop = dropHoles(R, rand)[0];
   const stairs = stairHole(R, rand);
@@ -351,7 +351,8 @@ export function designCourse(map, seed = 1, want = 6) {
     else if (kind === 'stairs') stairs && picked.push({ ...stairs, feature: 'stairs' });
     else take(kind);
   }
-  for (let n = picked.length; n < want; n++) take('spare');
+  // In a small space, use the same floor again with a different feature, so nobody gets fewer holes than they chose
+  for (apart of [0.6, 0.3, 0]) for (let n = picked.length; n < want; n++) take('spare');
   const used = [];
   const holes = picked.map((c, i) => {
     const h = buildHole(R, c, used, rand);
@@ -601,7 +602,12 @@ export function buildHole(R, c, used, rand) {
     tower: ['The Foot of the Tower', `The cup is beneath something about ${cm(c.tower)} tall.`],
     corner: ['The Tight Corner', 'The cup is tucked into the most boxed-in spot in the room.'],
     tour: ['The Grand Tour', `This is the longest walk in the room: ${total.toFixed(1)} m.`],
-    spare: [SPARE[feature], `This uses ${total.toFixed(1)} m of floor no other hole plays the same way.`],
+    spare: [
+      SPARE[feature],
+      c.again
+        ? 'Same floor, new challenge. Scan more of the room for more variety.'
+        : `This uses ${total.toFixed(1)} m of floor no other hole plays the same way.`,
+    ],
   }[kind];
   hole.par = Math.min(
     5,

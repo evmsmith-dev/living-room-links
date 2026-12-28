@@ -233,6 +233,41 @@ h1 {
   padding-inline: 13px;
   font-size: 16px;
 }
+#find {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 64px;
+  height: 64px;
+  margin: -32px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--ball);
+  font-weight: 700;
+  font-size: 15px;
+  pointer-events: none;
+}
+#find i {
+  position: absolute;
+  inset: 0;
+  rotate: var(--turn);
+}
+#find i::before {
+  content: '';
+  position: absolute;
+  left: 100%;
+  top: 50%;
+  margin: -11px 0 0 -4px;
+  border: 11px solid transparent;
+  border-left: 16px solid var(--ball);
+  border-right: 0;
+}
+#lost {
+  position: absolute;
+  inset: 40% 14px auto;
+  margin: auto;
+}
 #meter {
   flex: 1 0 100%;
   max-width: 440px;

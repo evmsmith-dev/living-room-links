@@ -165,8 +165,15 @@ $('ar').onclick = async () => {
   $('ar').disabled = true;
   try {
     S.eyes = await startAR($('ui'), () => {
+      // Android stops AR when the screen locks or another app opens. Keep the scores for a new scan.
+      const cut = !S.leaving && S.scores.length < S.holes.length && !['find', 'scan', 'card'].includes(S.phase);
+      S.kept = cut || (S.kept && !S.leaving) ? (cut ? S.scores : S.kept) : null;
+      S.leaving = false;
       W.size();
       menu();
+      if (S.kept)
+        $('arNote').textContent =
+          `AR stopped. That happens when the screen locks or another app opens. Tap Play in my room and scan again to carry on from hole ${S.kept.length + 1}.`;
     });
   } catch {
     $('arNote').textContent =
@@ -177,7 +184,8 @@ $('ar').onclick = async () => {
   }
   map.clear();
   S.stairs = false;
-  S.scores = [];
+  S.scores = S.kept || [];
+  S.kept = null;
   S.seed = 1 + ((Math.random() * 1000) | 0);
   W.clearHole();
   W.showRoom(null);
@@ -214,7 +222,11 @@ $('scanGo').onclick = () => {
     startHole(S.scores.length);
   }, 60);
 };
-$('scanX').onclick = () => S.eyes?.session.end();
+const leaveAR = () => {
+  S.leaving = true;
+  S.eyes?.session.end();
+};
+$('scanX').onclick = leaveAR;
 function scanning(t) {
   if (S.phase === 'find') {
     const hit = S.eyes.hit;
@@ -445,7 +457,7 @@ $('change').onclick = () => {
   tip('Drag any piece of furniture. The course redesigns itself around it.');
 };
 $('skip').onclick = () => finish(true);
-$('quit').onclick = () => (S.eyes ? S.eyes.session.end() : menu());
+$('quit').onclick = () => (S.eyes ? leaveAR() : menu());
 $('next').onclick = () => {
   if (S.scores.length >= S.holes.length) return card();
   startHole(S.scores.length);
@@ -552,7 +564,30 @@ function placeCamera(dt) {
     c.setViewOffset(innerWidth, innerHeight, 0, innerHeight * (innerHeight > 520 ? 0.07 : 0), innerWidth, innerHeight);
   else if (c.view) c.clearViewOffset();
 }
-const eye = new THREE.Vector3();
+const eye = new THREE.Vector3(),
+  to = new THREE.Vector3();
+// Points to the ball whenever it isn't on the screen
+function findBall(show) {
+  const el = $('find');
+  if (!show) {
+    el.hidden = true;
+    return;
+  }
+  const c = eyeCam(),
+    w = innerWidth,
+    h = innerHeight;
+  W.ballMesh.getWorldPosition(to).applyMatrix4((c.cameras?.[0] || c).matrixWorldInverse);
+  const behind = to.z > -0.05,
+    [sx, sy] = [to.x, to.y];
+  to.applyMatrix4((c.cameras?.[0] || c).projectionMatrix);
+  el.hidden = !behind && Math.abs(to.x) < 1 && Math.abs(to.y) < 1;
+  if (el.hidden) return;
+  // On screen, up is negative. Behind the player, turning round is quickest, so point sideways.
+  const a = behind ? (sx < 0 ? Math.PI : 0) : Math.atan2(-sy, sx),
+    k = Math.min((w / 2 - 54) / (Math.abs(Math.cos(a)) || 1e-6), (h / 2 - 190) / (Math.abs(Math.sin(a)) || 1e-6));
+  el.style.transform = `translate(${w / 2 + Math.cos(a) * k}px, ${h / 2 + Math.sin(a) * k}px)`;
+  el.style.setProperty('--turn', `${a}rad`);
+}
 export function tick(ms, frame) {
   const t = ms / 1000,
     dt = Math.min(0.06, t - before || 0);
@@ -599,8 +634,19 @@ export function tick(ms, frame) {
     eyeCam().getWorldPosition(eye);
     W.drawBall(b, S.phase !== 'find' && S.phase !== 'scan' && S.phase !== 'move', S.phase === 'aim', eye);
   }
+  const playing = S.phase === 'aim' || S.phase === 'roll';
+  if (S.eyes && playing) W.keepInSight(eye, b, h, t);
+  // Only speak up if tracking stays lost for a moment
+  S.lostAt = S.eyes?.lost && S.phase !== 'find' ? S.lostAt || t : 0;
+  $('lost').hidden = !(S.lostAt && t - S.lostAt > 0.7);
+  findBall(playing && $('lost').hidden);
   W.renderer.render(W.scene, W.camera);
 }
+// Phones sometimes take the graphics away when memory runs low. Rebuild the hole when they come back.
+W.renderer.domElement.addEventListener('webglcontextrestored', () => {
+  if (S.holes[S.at] && ['menu', 'aim', 'roll', 'move'].includes(S.phase))
+    setTimeout(() => W.showHole(S.holes[S.at], S.R));
+});
 menu();
 startUpdates();
 W.renderer.setAnimationLoop(tick);
