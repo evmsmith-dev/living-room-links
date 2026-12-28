@@ -249,7 +249,9 @@ function scanning(t) {
   if (performance.now() - (S.stuckAt || -9e9) < 5000) return;
   $('scanTip').textContent =
     k < 1
-      ? 'Look slowly over the floor and along the furniture. Green dots are clear floor. Yellow dots are things to play around.'
+      ? S.stairs
+        ? 'Found your stairs! Now show me more clear floor, until the bar is full.'
+        : 'Look slowly over the floor and along the furniture. Green dots are clear floor. Yellow dots are things to play around.'
       : S.stairs
         ? 'Found your stairs! They’ll be one of your holes. Keep looking around, or build it now.'
         : S.eyes.depth

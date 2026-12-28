@@ -99,6 +99,12 @@ button:focus-visible {
   color: #fff;
   box-shadow: 0 4px 0 #8f1f10;
 }
+.go:disabled {
+  background: #d9d7cf;
+  color: #55596b;
+  box-shadow: none;
+  cursor: default;
+}
 .plain {
   background: var(--chalk);
   color: var(--ink);
