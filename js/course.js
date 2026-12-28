@@ -835,6 +835,34 @@ export const landOn = (R) => (x, z) => {
   const i = at(x, z);
   return i >= 0 && R.thing[i] ? R.tall[i] : 0;
 };
+// Par is what a casual player usually needs. The numbers come from measuring a simulated one on hundreds of holes.
+const EXTRA = {
+  climb: 1,
+  hill: -0.4,
+  jump: -0.2,
+  gate: 1.5,
+  twins: 1.5,
+  ...Object.fromEntries(
+    ['drawers', 'spinner', 'pinball', 'yoyo', 'vacuum', 'chicane', 'mushrooms', 'windmill'].map((k) => [k, 0.7]),
+  ),
+};
+export function parOf(h, level = 1) {
+  // how much the lane turns altogether, in radians
+  let turn = 0;
+  const way = (i) => Math.atan2(h.path[i][1] - h.path[i - 3][1], h.path[i][0] - h.path[i - 3][0]);
+  for (let i = 6; i < h.path.length; i += 3) {
+    const a = way(i) - way(i - 3);
+    turn += Math.abs(Math.atan2(Math.sin(a), Math.cos(a)));
+  }
+  const putts =
+    2 +
+    0.21 * h.total +
+    0.29 * turn +
+    (EXTRA[h.kind] || 0) +
+    (h.parts.length ? EXTRA[h.feature] || 0 : 0) -
+    (level ? 0 : 0.12);
+  return Math.max(2, Math.min(5, Math.round(putts)));
+}
 export function buildHole(R, c, used, rand, L = LEVELS[1]) {
   const { path, kind, deck, stairs = null } = c;
   // The strongest colour near the path sets the theme. A colour already used counts for less.
@@ -1183,28 +1211,7 @@ export function buildHole(R, c, used, rand, L = LEVELS[1]) {
         : `This uses ${total.toFixed(1)} m of floor no other hole plays the same way.`,
     ],
   }[kind];
-  hole.par = Math.min(
-    5,
-    2 +
-      (total > 2.4 ? 1 : 0) +
-      (c.bend > 1.4 || c.loose > 1 || c.hidden ? 1 : 0) +
-      ([
-        'gate',
-        'drop',
-        'stairs',
-        'climb',
-        'jump',
-        'leap',
-        'twins',
-        'chicane',
-        'hill',
-        'double',
-        'drawers',
-        'yoyo',
-      ].includes(feature)
-        ? 1
-        : 0),
-  );
+  hole.par = parOf(hole, LEVELS.indexOf(L));
   return hole;
 }
 export function field(h, f, x, z) {

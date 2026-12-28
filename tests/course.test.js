@@ -755,3 +755,46 @@ test('each new obstacle does its job', () => {
         assert.ok(inside < 3, `${o.type} at ${x}, ${z}: inside for ${inside} frames`);
       }
 });
+
+test('par is what a casual player needs', () => {
+  // As good as a careful amateur: sees the best shot, then misses it a little
+  const luck = seeded(7),
+    casual = (h) => {
+      let b = newBall(h),
+        t = luck() * 5;
+      for (let n = 1; n <= 8; n++) {
+        let best = null;
+        for (let a = 0; a < 6.28; a += Math.PI / 18)
+          for (const p of [0.12, 0.22, 0.35, 0.55, 0.75, 1]) {
+            const c = { ...b };
+            putt(c, Math.cos(a), Math.sin(a), p);
+            for (let u = t; c.moving; u += 1 / 60) roll(h, c, 1 / 60, u);
+            const s = c.in ? -1 : c.out ? 99 : h.total - field(h, h.s, c.x, c.z);
+            if (!best || s < best.s) best = { s, a, p };
+          }
+        const a = best.a + (luck() + luck() - 1) * 0.16,
+          p = best.p * (1 + (luck() + luck() - 1) * 0.3);
+        putt(b, Math.cos(a), Math.sin(a), Math.max(0.05, Math.min(1, p)));
+        for (; b.moving; t += 1 / 60) roll(h, b, 1 / 60, t);
+        if (b.out) {
+          b = newBall(h);
+          n++;
+        }
+        t += 0.5 + luck();
+        if (b.in) return n;
+      }
+      return 8;
+    };
+  let par = 0,
+    putts = 0,
+    count = 0;
+  for (const room of ROOMS)
+    for (const h of course(copyRoom(room), 5, 9).holes) {
+      assert.ok(h.par >= 2 && h.par <= 5);
+      par += h.par;
+      putts += (casual(h) + casual(h)) / 2;
+      count++;
+    }
+  console.log(`  par ${(par / count).toFixed(2)} a hole, against ${(putts / count).toFixed(2)} putts`);
+  assert.ok(Math.abs(par - putts) / count < 0.6);
+});
