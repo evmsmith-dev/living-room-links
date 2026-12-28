@@ -1,5 +1,5 @@
 // How the ball rolls, bounces, drops and falls in.
-import { field, surfaceAt, liftAt, steepAt, BALL, CUP } from './course.js';
+import { field, surfaceAt, liftAt, steepAt, BALL } from './course.js';
 import { onStairs, stepHeight } from './stairs.js';
 
 //                    sand  lava  river meadow space ice
@@ -240,10 +240,10 @@ function step(h, b, t) {
     b.vx += ax * STEP - b.vx * drag;
     b.vz += az * STEP - b.vz * drag;
     v = Math.hypot(b.vx, b.vz);
-    if (c < CUP * 0.92) {
+    if (c < h.cupR * 0.92) {
       // How far off centre is it, and is it slow enough to drop from there? Fast or glancing putts lip out.
       const miss = Math.abs(b.vx * cz - b.vz * cx) / (v || 1);
-      if (v < 0.3 || v < 1.5 * Math.sqrt(Math.max(0, 1 - (miss / CUP) ** 2))) {
+      if (v < 0.3 || v < 1.5 * Math.sqrt(Math.max(0, 1 - (miss / h.cupR) ** 2))) {
         b.in = true;
         b.cup = floor;
         b.moving = false;

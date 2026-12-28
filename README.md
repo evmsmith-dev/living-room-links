@@ -38,8 +38,11 @@ Rolling, drops and steps follow real gravity and friction. Hitting a rail costs 
 
 ## Play
 
-- **Your own room:** open the site in Chrome on an Android phone that supports AR. Phones with depth sensing map the room best. Others still work, but may miss furniture and can’t see stairs. For stairs, stay on the floor and look slowly from the bottom step to well above your waist. The game checks that they keep climbing, so it doesn't mistake a couch for stairs. A flight of only a few steps won't count.
+- **Your own room:** open the site in Chrome on an Android phone that supports AR. Phones with depth sensing map the room best. Others still work, but may miss furniture and can’t see stairs. For stairs, stay on the floor and look slowly from the bottom step to well above your waist. The game checks that they keep climbing, so it doesn't mistake a couch for stairs. A flight of only a few steps won't count by itself, but it can if you name it.
+- **Names:** while you scan, the game names what it sees, such as Couch or Stairs. Tap a name to change it, or to say nothing's there. The names are guesses from size and shape.
 - **Practice rooms:** any device. Drag the furniture and the course changes around it.
+
+Choose **Easy**, **Normal** or **Tricky** on the start screen. Easy has wider lanes, bigger cups and less in the way. Tricky has narrower lanes, more hidden cups and extra walls.
 
 Pull back and let go to putt. On a keyboard, aim with the arrow keys and putt with Space.
 
@@ -58,7 +61,11 @@ Names are never stored. They're gone when the game is closed.
 
 ## Privacy
 
-No accounts, ads, analytics or outside services. The camera picture is shrunk to a few pixels on the phone to read colours, then thrown away. Nothing is saved or sent.
+No accounts, ads, analytics or outside services. The camera picture is shrunk to a few pixels on the phone to read colours, then thrown away. Nothing is sent anywhere.
+
+The phone remembers a few choices, such as the number of holes. **Something's wrong** saves a problem report on the phone: the heights and average colours of 6 cm squares, the course, and what you said went wrong. It has no photos and no players' names. It leaves the phone only if you share it, and you can delete it from the start screen.
+
+To replay a report: `npm run report -- living-room-links-report.txt`
 
 ## Install it like an app
 
@@ -85,6 +92,9 @@ Every change to `main` runs the tests. The site updates only if they pass. In th
 - `js/course.js`: designs the holes from that map
 - `js/objects.js`: picks out books, boxes and footstools
 - `js/stairs.js`: recognises a staircase
+- `js/found.js`: names what was scanned, and applies corrections
+- `js/builder.js`: runs the designer on a second thread
+- `js/report.js`: packs and opens problem reports
 - `js/physics.js`: how the ball rolls, bounces and drops
 - `js/ar.js`: depth, light, colour and floor tracking
 - `js/rooms.js`: the practice rooms

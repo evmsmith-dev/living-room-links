@@ -19,7 +19,8 @@ export function stepHeight(s, x, z) {
   return t <= 0 ? 0 : Math.min(s.steps, Math.floor(t / s.run) + 1) * s.rise;
 }
 
-export function findStairs(thing, tall, free) {
+// sure is a place the player says is stairs, so a rougher match will do there
+export function findStairs(thing, tall, free, sure = null) {
   const cells = [];
   for (let i = 0; i < N * N; i++) if (thing[i] && tall[i] > 0.08 && tall[i] < 1.35) cells.push(i);
   if (cells.length < 60) return null;
@@ -67,6 +68,10 @@ export function findStairs(thing, tall, free) {
   slopes.sort((a, b) => b.hits - a.hits);
   const tried = [];
   for (const s of slopes) {
+    if (sure) {
+      const [t, side] = onStairs(s, sure.x, sure.z);
+      if (t < -0.4 || t > 3 || Math.abs(side) > 1) continue;
+    }
     if (
       tried.some(
         (q) =>
@@ -77,13 +82,13 @@ export function findStairs(thing, tall, free) {
       continue;
     if (tried.length > 7) break;
     tried.push(s);
-    const got = fit(s, thing, tall, free);
+    const got = fit(s, thing, tall, free, !!sure);
     if (got) return got;
   }
   return null;
 }
 
-function fit(slope, thing, tall, free) {
+function fit(slope, thing, tall, free, sure) {
   let best = null;
   const tryAt = (a, runs, rises, offs) => {
     const s = { foot: slope.foot, up: [Math.cos(a), Math.sin(a)] },
@@ -118,7 +123,7 @@ function fit(slope, thing, tall, free) {
   const turn = Math.atan2(slope.up[1], slope.up[0]);
   for (const d of [-0.18, -0.09, 0, 0.09, 0.18])
     tryAt(turn + d, range(0.22, 0.34, 0.02), range(0.13, 0.22, 0.015), range(-0.24, 0.24, 0.04));
-  if (!best || best.e > 0.09) return null;
+  if (!best || best.e > (sure ? 0.11 : 0.09)) return null;
   const g = best;
   for (const d of [-0.05, 0, 0.05])
     tryAt(
@@ -127,7 +132,7 @@ function fit(slope, thing, tall, free) {
       range(g.rise - 0.01, g.rise + 0.01, 0.005),
       range(g.off - 0.03, g.off + 0.03, 0.01),
     );
-  if (!best || best.e > 0.058) return null;
+  if (!best || best.e > (sure ? 0.08 : 0.058)) return null;
   const s = {
     up: best.up,
     run: best.run,
@@ -148,7 +153,8 @@ function fit(slope, thing, tall, free) {
   };
   const across = [-0.18, -0.09, 0, 0.09, 0.18];
   let steps = 0;
-  while (steps < MOST && across.reduce((sum, w) => sum + good(steps, w), 0) / across.length > 0.55) steps++;
+  while (steps < MOST && across.reduce((sum, w) => sum + good(steps, w), 0) / across.length > (sure ? 0.42 : 0.55))
+    steps++;
   if (steps < 3) return null;
   // A blurry couch looks just like a few steps: up the front, along the seat, up the back. But a couch stops
   // at about a metre, and stairs keep going. So believe it only if the climb carries on past couch height.
@@ -160,12 +166,12 @@ function fit(slope, thing, tall, free) {
         const i = at(...spotOn(s, (k + q) * s.run, w));
         if (i >= 0 && thing[i] && Math.abs(tall[i] - (k + 1) * s.rise) < 0.17) higher++;
       }
-  if (higher < 17) return null; // of 30
+  if (higher < 17 && !sure) return null; // of 30
   s.steps = steps;
   const strip = (w) => {
     let sum = 0;
     for (let k = 0; k < steps; k++) sum += good(k, w);
-    return sum / steps > 0.55;
+    return sum / steps > (sure ? 0.42 : 0.55);
   };
   const reach = (dir) => {
     let w = 0;

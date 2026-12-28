@@ -1,6 +1,7 @@
 // A bird's-eye map of the room: which floor is clear, what stands on it, how tall and what colour.
 // Points come from the phone's depth sensor in AR, or from the furniture list in a practice room.
 import { lowThings } from './objects.js';
+import { spread } from './found.js';
 
 export const CELL = 0.06,
   N = 200, // 12 m across
@@ -139,7 +140,8 @@ export class RoomMap {
       tinked: z(),
       avg: z(),
       avgN: z(),
-      marks: [],
+      marks: [], // spots the player tapped, to add something the phone missed
+      fixes: [], // names the player put right: { x, z, kind, cells, flat }
     });
   }
   // y is metres above the floor. slack grows with distance, because depth gets less exact.
@@ -227,6 +229,13 @@ export class RoomMap {
         tall[i] = 0.045;
       }
     }
+    // Things the player said aren't there
+    for (const f of this.fixes)
+      if (f.kind === 'nothing')
+        for (const i of spread(f.cells)) {
+          thing[i] = 0;
+          free[i] = 1;
+        }
     // Something as small as a toy covers only a few squares. Give it a little more, so the ball can't slip through it.
     for (const cells of groups(thing).list) {
       if (cells.length > 8 || cells.length < 2) continue;
@@ -289,6 +298,7 @@ export class RoomMap {
       if (c.length * CELL * CELL < 0.25 || Math.hypot(...a.map((v, k) => v - b[k])) < 34)
         for (const i of c) patch[i] = 255;
     }
+    for (const f of this.fixes) if (f.kind === 'floor') for (const i of spread(f.cells)) patch[i] = 255;
     const things = groups(thing);
     return { map: this, free, thing, clear, patch, own, things, tall };
   }

@@ -1,7 +1,8 @@
 // Reads the room map and designs holes to suit it. Nothing here draws, so it is easy to test.
 import { CELL, N, HALF, THEMES, at, centre, sample, signed, groups } from './room-map.js';
 import { findObjects } from './objects.js';
-import { findStairs, onStairs, spotOn } from './stairs.js';
+import { onStairs, spotOn } from './stairs.js';
+import { nameThings, stairsIn } from './found.js';
 
 export const FINE = 0.035,
   CUP = 0.06,
@@ -450,7 +451,7 @@ export function steepAt(lift, s) {
 
 // Down the stairs: tee off a few steps up, and let the ball tumble to the floor
 function stairHole(R, rand) {
-  const s = findStairs(R.thing, R.tall, R.free);
+  const s = stairsIn(R);
   if (!s) return null;
   R.stairs = s;
   for (const out of [0.45, 0.38, 0.55]) {
@@ -505,13 +506,46 @@ const ORDER = [
   'open',
 ];
 
-export function designCourse(map, seed = 1, want = 6) {
+// Easy keeps to wide lanes with little in the way. Tricky looks for the hardest way through.
+const LEVELS = [
+  {
+    order: ['rug', 'stairs', 'jump', 'around', 'drop', 'open', 'edge', 'jump', 'tour', 'corner', 'climb', 'island'],
+    // simple and calm have nothing in the way at all
+    feature: { around: 'boost', open: 'simple', edge: 'calm', tour: 'fan', corner: 'windmill' },
+    fill: ['boost', 'gate', 'mushrooms', 'windmill', 'twins', 'chicane', 'fan', 'vacuum', 'spinner'],
+    props: -0.5,
+    loose: -0.9,
+    hidden: -2,
+    wide: 0.1,
+    door: 0.035,
+    slow: 1.3,
+    cup: 0.09,
+  },
+  { order: ORDER, fill: FILL, props: 0.55, loose: 0.7, hidden: 1.5, wide: 0, door: 0, slow: 1, cup: CUP },
+  {
+    order: ORDER,
+    fill: FILL,
+    props: 0.9,
+    loose: 1.2,
+    hidden: 3,
+    wide: -0.05,
+    door: -0.012,
+    slow: 0.8,
+    cup: CUP,
+    more: true,
+  },
+];
+// say is called as each stage starts, for a progress message
+export function designCourse(map, seed = 1, want = 6, level = 1, say = () => {}) {
+  const L = LEVELS[level];
+  say('Reading your room…');
   const R = map.read(),
     rand = seeded(seed),
     roomy = [];
   for (let i = 0; i < N * N; i++) if (R.clear[i] > 0.2) roomy.push(i);
   if (roomy.length < 40) return { holes: [], R };
   R.objects = findObjects(R);
+  say('Trying out hundreds of holes…');
   // Spots spread across the clear floor
   const spots = [];
   for (let n = 0; n < 44; n++) {
@@ -554,14 +588,20 @@ export function designCourse(map, seed = 1, want = 6) {
       const s = SCORE[kind](c);
       if (s < 0) continue;
       // More of the room in the way makes a better hole, and so does a cup you can't see from the tee
-      const t = s + fresh(c) * 1.4 + Math.min(4, c.props) * 0.55 + Math.min(3, c.loose) * 0.7 + (c.hidden ? 1.5 : 0);
+      const t =
+        s +
+        fresh(c) * 1.4 +
+        Math.min(4, c.props) * L.props +
+        Math.min(3, c.loose) * L.loose +
+        (c.hidden ? L.hidden : 0);
       if (!best || t > best.t) best = { t, c };
     }
     if (!best || best.t < -20) return;
     const taken = picked.map((p) => p.feature),
-      feature = kind === 'rug' ? 'rug' : FEATURE[kind] || FILL.find((f) => !taken.includes(f));
+      feature = kind === 'rug' ? 'rug' : L.feature?.[kind] || FEATURE[kind] || L.fill.find((f) => !taken.includes(f));
     if (feature) picked.push({ ...best.c, kind, feature, again: !apart });
   };
+  say('Looking for jumps and climbs…');
   const drops = dropHoles(R, rand),
     stairs = stairHole(R, rand),
     objects = R.objects,
@@ -571,7 +611,7 @@ export function designCourse(map, seed = 1, want = 6) {
     // an island works best with something no ramp is using
     spare = objects.filter((o) => !jumps.some((j) => j.thing === o)),
     island = islandHole(R, spare) || islandHole(R, objects);
-  for (const kind of ORDER) {
+  for (const kind of L.order) {
     if (picked.length >= want) break;
     if (kind === 'drop') drop && picked.push({ ...drop, feature: 'drop' });
     else if (kind === 'jump') jumps.length && picked.push(jumps.shift());
@@ -587,9 +627,11 @@ export function designCourse(map, seed = 1, want = 6) {
   if (easy > 0) picked.unshift(...picked.splice(easy, 1));
   const last = picked.findIndex((p) => p.kind === 'gauntlet');
   if (last >= 0) picked.push(...picked.splice(last, 1));
+  say('Laying the greens…');
+  R.found = nameThings(R, R.stairs);
   const used = [];
   const holes = picked.map((c, i) => {
-    const h = buildHole(R, c, used, rand);
+    const h = buildHole(R, c, used, rand, L);
     h.number = i + 1;
     used.push(h.theme);
     return h;
@@ -609,7 +651,25 @@ const SPARE = {
   gate: 'The Gate',
 };
 const NAMES = { sand: 'brown', lava: 'red', river: 'blue', meadow: 'green', space: 'dark', ice: 'pale' };
-export function buildHole(R, c, used, rand) {
+// What the player saw this thing called while scanning, if it had a name
+function nameOf(R, c, cells) {
+  const i = c.top || c.deck ? at(...(c.top || c.deck).tee) : -1,
+    mine = new Set(cells || []);
+  let best = null,
+    most = i >= 0 ? 0 : (cells?.length || 0) * 0.35;
+  for (const f of R.found || []) {
+    if (['rug', 'furniture', 'nothing', 'floor', 'stairs'].includes(f.kind)) continue;
+    const n = i >= 0 ? (f.cells.includes(i) ? 1 : 0) : f.cells.filter((k) => mine.has(k)).length;
+    if (n > most) [best, most] = [f.kind, n];
+  }
+  return best;
+}
+// The real room beyond the rails: how high is whatever a runaway ball would land on?
+export const landOn = (R) => (x, z) => {
+  const i = at(x, z);
+  return i >= 0 && R.thing[i] ? R.tall[i] : 0;
+};
+export function buildHole(R, c, used, rand, L = LEVELS[1]) {
   const { path, kind, deck, stairs = null } = c;
   // The strongest colour near the path sets the theme. A colour already used counts for less.
   const votes = [0, 0, 0, 0, 0, 0];
@@ -656,7 +716,8 @@ export function buildHole(R, c, used, rand) {
     // Wide enough that things beside the path stand in the lane, instead of just outside it
     wide =
       c.wide ||
-      (kind === 'open' ? 0.36 : c.lift ? 0.27 : kind === 'gauntlet' ? 0.46 : kind === 'drop' || stairs ? 0.32 : 0.38);
+      L.wide * (c.lift || kind === 'drop' || stairs ? 0.4 : 1) +
+        (kind === 'open' ? 0.36 : c.lift ? 0.27 : kind === 'gauntlet' ? 0.46 : kind === 'drop' || stairs ? 0.32 : 0.38);
   for (let j = 0; j < nz; j++)
     for (let i = 0; i < nx; i++) {
       const x = x0 + i * FINE,
@@ -732,11 +793,8 @@ export function buildHole(R, c, used, rand) {
     deckH: deck ? deck.h : 0,
     stairs,
     lift: c.lift || null,
-    // the real room beyond the rails: how high is whatever a runaway ball would land on?
-    land: (x, z) => {
-      const i = at(x, z);
-      return i >= 0 && R.thing[i] ? R.tall[i] : 0;
-    },
+    land: landOn(R),
+    cupR: L.cup,
     tee: path[0],
     cup: path.at(-1),
     parts: [],
@@ -756,7 +814,7 @@ export function buildHole(R, c, used, rand) {
       [0.12, 0],
     ]) {
       const p = [b[0] - u[0] * back - u[1] * off, b[1] - u[1] * back + u[0] * off];
-      if (field(hole, d, ...p) < CUP + 0.07) continue;
+      if (field(hole, d, ...p) < L.cup + 0.07) continue;
       hole.cup = p;
       break;
     }
@@ -781,6 +839,8 @@ export function buildHole(R, c, used, rand) {
     return null;
   };
   const door = (style, t, open, period) => {
+    open += L.door;
+    period *= L.slow;
     const o = spare(t, open + 0.04) || spot(t);
     hole.parts.push({ type: 'door', style, ...o, sides: across(o), open, period, phase: rand() });
   };
@@ -837,6 +897,12 @@ export function buildHole(R, c, used, rand) {
       room = (q) => sample(R.clear, o.p[0] + n[0] * q * 0.3, o.p[1] + n[1] * q * 0.3);
     put('fan', 0.55, { from: room(-1) < room(1) ? -1 : 1 });
   }
+  // Tricky adds walls to dodge wherever a hole has nothing of its own in the way
+  if (L.more && !c.lift && !deck && !stairs && hole.parts.length < 2 && kind !== 'island' && total > 1.3) {
+    const at0 = hole.parts[0] ? (hole.parts[0].s / total < 0.5 ? [0.7] : [0.32]) : [0.35, 0.65],
+      side = rand() < 0.5 ? -1 : 1;
+    at0.forEach((t, i) => put('wall', t, { from: i ? -side : side }));
+  }
   const thing = c.main >= 0 ? R.things.list[c.main] : null;
   let tone = '',
     tall = 0;
@@ -850,7 +916,8 @@ export function buildHole(R, c, used, rand) {
   if (c.top) tall = c.top.h;
   if (c.thing) tall = c.thing.h;
   const cm = (m) => `${Math.round((m * 100) / 5) * 5} cm`,
-    size = tall ? `${tone}thing about ${cm(tall)} tall` : 'furniture',
+    known = nameOf(R, c, thing),
+    size = known ? tone + known : tall ? `${tone}thing about ${cm(tall)} tall` : 'furniture',
     count = {};
   for (const p of path) {
     const t = R.patch[at(...p)];
@@ -875,7 +942,7 @@ export function buildHole(R, c, used, rand) {
     jump: [
       { hop: 'The Book Jump', jump: 'The Box Jump', leap: 'The Big Jump' }[feature],
       feature === 'hop'
-        ? 'Something low on the floor became a ramp. Putt hard and fly off the end.'
+        ? `${known ? `The ${size}` : 'Something low on the floor'} became a ramp. Putt hard and fly off the end.`
         : `The ${size} became a ramp. Putt hard and fly off the end.`,
     ],
     climb: ['The Climb', `Shoot the ball up the ramp to the top of the ${size}. The cup is up there.`],

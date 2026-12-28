@@ -3,13 +3,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { RoomMap, themeOf, THEMES, sample, at } from '../js/room-map.js';
 import { designCourse, field, seeded, BALL } from '../js/course.js';
+import { nameThings, stairsIn } from '../js/found.js';
+import { pack, unpack } from '../js/report.js';
 import { ROOMS, copyRoom, mapRoom } from '../js/rooms.js';
 import { newBall, putt, roll } from '../js/physics.js';
 
-const course = (room, seed = 1, count = 6) => {
+const course = (room, seed = 1, count = 6, level = 1) => {
   const m = new RoomMap();
   mapRoom(m, room);
-  return designCourse(m, seed, count);
+  return designCourse(m, seed, count, level);
 };
 // A simple robot: it plays the putt that gets it furthest along, or a sideways one when it's stuck
 function play(h, limit = 20) {
@@ -346,4 +348,104 @@ test('moved things fade from the map', () => {
   assert.ok(m.isThing(at(0, 0)));
   for (let i = 0; i < 45; i++) m.add(0, 0.01, 0);
   assert.ok(m.isFloor(at(0, 0)));
+});
+
+test('easy and tricky courses can be finished too, and differ', () => {
+  for (const room of ROOMS) {
+    const [easy, normal, tricky] = [0, 1, 2].map((level) => course(copyRoom(room), 3, 6, level).holes);
+    for (const holes of [easy, tricky]) {
+      assert.equal(holes.length, 6);
+      assert.equal(new Set(holes.map((h) => h.feature)).size, 6, holes.map((h) => h.feature).join());
+      for (const h of holes) assert.ok(play(h), `${room.name} ${h.name} can be finished`);
+    }
+    const hidden = (holes) => holes.filter((h) => h.hidden).length,
+      parts = (holes) => holes.reduce((n, h) => n + h.parts.length, 0);
+    assert.ok(!easy.some((h) => h.kind === 'gauntlet'));
+    assert.ok(easy[0].cupR > normal[0].cupR);
+    assert.ok(hidden(easy) <= hidden(normal), `${hidden(easy)} hidden cups on easy, ${hidden(normal)} on normal`);
+    assert.ok(parts(tricky) > parts(easy));
+  }
+});
+// Names, and putting them right
+const scan = (room) => {
+  const m = new RoomMap();
+  mapRoom(m, copyRoom(room));
+  return m;
+};
+const namesIn = (m) => {
+  const R = m.read();
+  return nameThings(R, stairsIn(R));
+};
+const fix = (m, f, kind) => m.fixes.push({ x: f.c[0], z: f.c[1], kind, cells: f.cells, flat: f.kind === 'rug' });
+test('things in the room get the right names', () => {
+  const kinds = ROOMS.map((r) => namesIn(scan(r)).map((f) => f.kind));
+  assert.ok(
+    ['couch', 'table', 'chair', 'book', 'rug'].every((k) => kinds[0].includes(k)),
+    kinds[0].join(),
+  );
+  assert.ok(kinds[3].includes('stairs'), kinds[3].join());
+  for (const k of [0, 1, 2]) assert.ok(!kinds[k].includes('stairs'));
+});
+test('corrections change the course', () => {
+  // not stairs after all
+  const hall = scan(ROOMS[3]),
+    stairs = namesIn(hall).find((f) => f.kind === 'stairs');
+  assert.ok(designCourse(hall, 1, 6).holes.some((h) => h.kind === 'stairs'));
+  fix(hall, stairs, 'couch');
+  assert.ok(!designCourse(hall, 1, 6).holes.some((h) => h.kind === 'stairs'));
+  // nothing there: the floor becomes free, and it stays on the list so it can be put back
+  const m = scan(ROOMS[0]),
+    book = namesIn(m).find((f) => f.kind === 'book'),
+    i = at(...book.c);
+  assert.equal(m.read().free[i], 0);
+  fix(m, book, 'nothing');
+  assert.equal(m.read().free[i], 1);
+  assert.ok(namesIn(m).some((f) => f.kind === 'nothing' && f.sure));
+  // just the floor: the rug stops counting
+  const rug = namesIn(m).find((f) => f.kind === 'rug');
+  fix(m, rug, 'floor');
+  assert.ok(m.read().patch[at(...rug.c)] > 5);
+  // a new name sticks, and shows up in the course's words
+  const couch = namesIn(m).find((f) => f.kind === 'couch');
+  fix(m, couch, 'bed');
+  assert.ok(namesIn(m).some((f) => f.kind === 'bed' && f.sure));
+});
+test('stairs too low for the finder are found once the player says so', () => {
+  // only the bottom of the staircase was scanned, which the finder won't trust by itself
+  const r = seeded(8);
+  let helped = 0;
+  for (let k = 0; k < 8; k++) {
+    const m = new RoomMap();
+    for (let n = 0; n < 60000; n++) {
+      const t = -2.4 + r() * 3.4,
+        w = (r() - 0.5) * 3;
+      if (t > 0 && Math.abs(w) > 0.45) continue;
+      const h = t <= 0 ? 0 : (Math.floor(t / 0.27) + 1) * 0.18;
+      m.add(t, h + (r() + r() + r() - 1.5) * 0.025, w, null, 0.02);
+    }
+    const before = namesIn(m);
+    assert.ok(!before.some((f) => f.kind === 'stairs'));
+    const seen = before.sort((a, b) => b.cells.length - a.cells.length)[0];
+    fix(m, seen, 'stairs');
+    const hole = designCourse(m, 1, 6).holes.find((h) => h.kind === 'stairs');
+    if (hole && play(hole)) helped++;
+  }
+  console.log(`  ${helped} of 8 half-seen staircases work once named`);
+  assert.ok(helped >= 7);
+});
+test('a problem report replays the same room and course', async () => {
+  const m = scan(ROOMS[2]);
+  m.marks.push([0.2, 0.3]);
+  fix(
+    m,
+    namesIn(m).find((f) => f.kind === 'book'),
+    'toy',
+  );
+  const text = await pack(m, { seed: 5, count: 6, level: 1 }),
+    { map, about } = await unpack(text);
+  console.log(`  a report is ${Math.round(text.length / 1024)} KB`);
+  assert.equal(about.seed, 5);
+  const plan = (q) => designCourse(q, 5, 6, 1).holes.map((h) => [h.kind, ...h.tee, ...h.cup].map(String));
+  assert.deepEqual(plan(map), plan(m));
+  assert.deepEqual(map.fixes, m.fixes);
 });

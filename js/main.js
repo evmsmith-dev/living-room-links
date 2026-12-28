@@ -1,9 +1,11 @@
 // Runs the game: choosing a room, scanning, aiming, scoring.
 import { RoomMap, at as cellAt } from './room-map.js';
-import { designCourse, field, surfaceAt } from './course.js';
+import { field, surfaceAt } from './course.js';
+import * as builder from './builder.js';
+import { NAMES, thingAt } from './found.js';
+import { pack } from './report.js';
 import { ROOMS, copyRoom, mapRoom } from './rooms.js';
 import { newBall, putt, roll, wake, rescue } from './physics.js';
-import { findStairs } from './stairs.js';
 import * as W from './world.js';
 import { canAR, startAR } from './ar.js';
 import * as sound from './sound.js';
@@ -28,6 +30,8 @@ const $ = (id) => document.getElementById(id),
   map = new RoomMap();
 const S = {
   count: 6,
+  level: 1, // 0 easy, 1 normal, 2 tricky
+  found: [], // what the scan has seen so far, with names
   phase: 'menu',
   eyes: null,
   room: null,
@@ -46,12 +50,13 @@ const S = {
 const cam = { az: 0.6, el: 0.85, dist: 2.1, to: new THREE.Vector3(), now: new THREE.Vector3() };
 
 function screen(name) {
-  for (const s of ['start', 'scan', 'play', 'done', 'card', 'party', 'pass', 'ask'])
+  for (const s of ['start', 'scan', 'play', 'done', 'card', 'party', 'pass', 'ask', 'what', 'report'])
     $(s).hidden = !(s === name || (s === 'play' && name === 'move'));
 }
 const ICONS = {
   move: 'M4 11V8a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3v3M4 11a2 2 0 0 1 2 2v2h12v-2a2 2 0 1 1 3 1.7V19H3v-4.300A2 2 0 0 1 4 11zM6 19v2M18 19v2',
   scan: 'M7 3H4a1 1 0 0 0-1 1v3M17 3h3a1 1 0 0 1 1 1v3M7 21H4a1 1 0 0 1-1-1v-3M17 21h3a1 1 0 0 0 1-1v-3M3 12h18',
+  problem: 'M4 5h16v11h-8l-5 4v-4H4zM12 8v3M12 13.200v.1',
   lampOn:
     'M9 18h6M10 21h4M12 3a6 6 0 0 0-3.600 10.800c.700.600 1.100 1.300 1.100 2.200h5c0-.900.400-1.600 1.100-2.200A6 6 0 0 0 12 3z',
   lampOff:
@@ -73,10 +78,24 @@ function tip(text, ms = Math.max(5000, text.length * 75)) {
 }
 
 // ---- Building a course ----
-function design() {
-  const { holes, R } = designCourse(map, S.seed, S.count);
-  if (holes.length) Object.assign(S, { holes, R });
-  return holes.length;
+// Gives how many holes there are, or null if a newer course took over
+async function design(quiet) {
+  if (!quiet) busy('Reading your room…');
+  let got;
+  try {
+    got = await builder.design(map, { seed: S.seed, count: S.count, level: S.level }, (text) => quiet || busy(text));
+  } catch (e) {
+    console.error(e);
+    got = { holes: [] };
+  }
+  if (!got) return null;
+  if (got.holes.length) Object.assign(S, got);
+  busy();
+  return got.holes.length;
+}
+function busy(text = '') {
+  $('busy').hidden = !text;
+  $('busy').lastElementChild.textContent = text;
 }
 function banner(...lines) {
   const el = $('intro');
@@ -535,14 +554,18 @@ function playRoom(r) {
   gather();
   W.things.night = false;
   lampLabel();
-  buildRoom();
-  startHole(0);
+  S.phase = 'build';
+  screen('');
+  W.clearHole();
+  buildRoom().then((n) => n && S.phase === 'build' && startHole(0));
 }
-function buildRoom() {
+function buildRoom(quiet) {
+  map.marks = [];
+  map.fixes = [];
   mapRoom(map, S.room);
   W.showRoom(S.room);
   W.backdrop(true);
-  return design();
+  return design(quiet);
 }
 function lampLabel() {
   icon('lamp', W.things.night ? 'lampOff' : 'lampOn', W.things.night ? 'Lights off' : 'Lights on');
@@ -559,14 +582,22 @@ function menu() {
   S.seed = 3;
   S.room = copyRoom(ROOMS[0]);
   W.things.night = false;
-  buildRoom();
-  S.at = Math.max(
-    0,
-    S.holes.findIndex((h) => h.kind === 'drop'),
-  );
-  S.ball = newBall(S.holes[S.at]);
-  W.showHole(S.holes[S.at], S.R);
+  W.clearHole();
+  S.holes = [];
+  S.ball = null;
+  busy();
+  buildRoom(true).then((n) => {
+    if (!n || !['menu', 'party'].includes(S.phase)) return;
+    S.at = Math.max(
+      0,
+      S.holes.findIndex((h) => h.kind === 'drop'),
+    );
+    S.ball = newBall(S.holes[S.at]);
+    W.showHole(S.holes[S.at], S.R);
+  });
   W.showScan(null);
+  label([]);
+  offerReport();
   W.hideBehind(null);
   screen('start');
 }
@@ -578,7 +609,11 @@ $('ar').onclick = async () => {
   try {
     S.eyes = await startAR($('ui'), () => {
       // Android stops AR when the screen locks or another app opens. Keep the scores for a new scan.
-      const cut = !S.leaving && S.scores.length < S.holes.length && !['find', 'scan', 'card'].includes(S.phase);
+      const early = ['find', 'scan', 'build'].includes(S.phase),
+        cut =
+          !S.leaving &&
+          S.phase !== 'card' &&
+          (early ? S.scores.length > 0 && S.scores.length < S.count : S.scores.length < S.holes.length);
       S.kept = cut || (S.kept && !S.leaving) ? (cut ? S.scores : S.kept) : null;
       S.keptParty = S.kept ? S.party || S.keptParty : null;
       S.leaving = false;
@@ -596,7 +631,10 @@ $('ar').onclick = async () => {
     $('ar').disabled = false;
   }
   map.clear();
+  label([]);
+  S.seen = [];
   S.stairs = false;
+  S.lookedAt = S.hintTill = 0;
   S.scores = S.kept || [];
   if (S.keptParty) S.party = S.keptParty;
   else if (S.kept) S.party = null;
@@ -626,18 +664,214 @@ $('scanGo').onclick = () => {
     $('scanGo').textContent = 'Build my course';
     return;
   }
-  $('scanTip').textContent = 'Designing your holes…';
-  setTimeout(() => {
-    if (!design()) {
-      $('scanTip').textContent =
-        'There isn’t room for a hole yet. Show me more clear floor, or move something out of the way.';
-      S.stuckAt = performance.now();
+  S.phase = 'build';
+  screen('');
+  design().then((n) => {
+    if (n === null || S.phase !== 'build') return;
+    if (!n) {
+      S.phase = 'scan';
+      screen('scan');
+      hint('There isn’t room for a hole yet. Show me more clear floor, or move something out of the way.', 5000);
       return;
     }
     W.showScan(null);
     W.hideBehind(S.R);
     startHole(S.scores.length);
-  }, 60);
+  });
+};
+// Holds a message on the scanning screen for a while, before the usual advice comes back
+function hint(text, ms = 3500) {
+  $('scanTip').textContent = text;
+  S.hintTill = performance.now() + ms;
+}
+
+// ---- Names on what was scanned ----
+const labels = $('names');
+function label(found) {
+  S.found = found;
+  while (labels.children.length > found.length) labels.lastChild.remove();
+  found.forEach((f, i) => {
+    // reuse the buttons, so one never vanishes under a finger
+    const b = labels.children[i] || labels.appendChild(document.createElement('button'));
+    b.textContent = NAMES[f.kind];
+    b.className = f.sure ? 'sure' : '';
+    b.ariaLabel = `${NAMES[f.kind]}. Change this`;
+    b.onclick = () => ask(f);
+  });
+}
+// Each look is a fresh guess, so keep the name a thing has had most often, and wait until it's been seen twice
+function settle(now) {
+  S.seen = now.map((f) => {
+    const old = S.seen.find(
+        (o) => (o.kind === 'rug') === (f.kind === 'rug') && Math.hypot(o.c[0] - f.c[0], o.c[1] - f.c[1]) < 0.35,
+      ),
+      votes = { ...old?.votes };
+    votes[f.kind] = (votes[f.kind] || 0) + 1;
+    const kind = f.sure || f.kind === 'stairs' ? f.kind : Object.keys(votes).sort((a, b) => votes[b] - votes[a])[0];
+    return { ...f, kind, votes, times: (old?.times || 0) + 1 };
+  });
+  label(S.seen.filter((f) => f.sure || f.kind === 'stairs' || f.times > 1).slice(0, 9));
+  // Say so as soon as a staircase is recognised, so the player knows it worked
+  const stairs = S.found.some((f) => f.kind === 'stairs' && !f.unseen);
+  if (stairs && !S.stairs) sound.blip(12);
+  S.stairs = stairs;
+}
+const spot = new THREE.Vector3();
+function placeLabels() {
+  labels.hidden = S.phase !== 'scan' || !$('what').hidden || !$('report').hidden;
+  if (labels.hidden) return;
+  const c = eyeCam(),
+    lens = c.cameras?.[0] || c,
+    taken = [];
+  S.found.forEach((f, i) => {
+    const b = labels.children[i];
+    W.root.localToWorld(spot.set(f.c[0], f.h, f.c[1])).applyMatrix4(lens.matrixWorldInverse);
+    const ahead = spot.z < -0.2;
+    spot.applyMatrix4(lens.projectionMatrix);
+    const x = ((spot.x + 1) / 2) * innerWidth,
+      y = ((1 - spot.y) / 2) * innerHeight,
+      // stay clear of the tip above and the buttons below, and don't pile up
+      fits =
+        ahead &&
+        x > 30 &&
+        x < innerWidth - 30 &&
+        y > 190 &&
+        y < innerHeight - 270 &&
+        !taken.some(([a, d]) => Math.abs(a - x) < 96 && Math.abs(d - y) < 46);
+    b.style.visibility = fits ? '' : 'hidden';
+    if (!fits) return;
+    taken.push([x, y]);
+    b.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%)`;
+  });
+}
+let asking = null;
+function ask(f) {
+  asking = f;
+  const flat = f.kind === 'rug' || f.kind === 'floor',
+    kinds = flat
+      ? ['rug', 'floor']
+      : ['stairs', 'couch', 'chair', 'table', 'bed', 'footstool', 'box', 'book', 'toy', 'nothing'];
+  $('whatTitle').textContent = flat ? 'What’s on the floor here?' : 'What is this?';
+  $('kinds').replaceChildren(
+    ...kinds.map((k) => {
+      const b = document.createElement('button');
+      b.textContent = k === 'nothing' ? 'Nothing’s there. Leave it out' : NAMES[k];
+      b.className = k === 'nothing' ? 'wide' : '';
+      b.ariaPressed = k === f.kind;
+      b.onclick = () => rename(k, flat);
+      return b;
+    }),
+  );
+  $('what').hidden = false;
+  $('whatTitle').focus({ preventScroll: true });
+}
+function rename(kind, flat) {
+  const f = asking,
+    mine = new Set(f.cells);
+  $('what').hidden = true;
+  // A new name replaces any earlier one for the same place, and only one staircase is used
+  map.fixes = map.fixes.filter(
+    (q) => (q.flat !== flat || !q.cells.some((i) => mine.has(i))) && !(kind === 'stairs' && q.kind === 'stairs'),
+  );
+  map.fixes.push({ x: f.c[0], z: f.c[1], kind, cells: f.cells, flat });
+  if (kind === 'nothing') map.marks = map.marks.filter((m) => !mine.has(cellAt(...m)));
+  label(S.found.map((q) => (q === f ? { ...q, kind, sure: true, unseen: kind === 'stairs' } : q)));
+  S.lookedAt = 0;
+  sound.blip(9);
+  hint(
+    kind === 'stairs'
+      ? 'Thanks. Now look slowly over the bottom three steps, so I can measure them.'
+      : kind === 'nothing'
+        ? 'OK, I’ll leave that out.'
+        : flat
+          ? 'Thanks, got it.'
+          : `Thanks, that’s a ${NAMES[kind].toLowerCase()}.`,
+  );
+}
+$('whatBack').onclick = () => ($('what').hidden = true);
+
+// ---- Problem reports ----
+const SAVED = 'links-report';
+let report = null;
+try {
+  report = localStorage.getItem(SAVED);
+} catch {
+  // nothing kept from last time
+}
+function offerReport() {
+  $('reportBox').hidden = !report;
+}
+$('wrong').onclick = $('scanWrong').onclick = () => {
+  $('reportTitle').textContent = 'What went wrong?';
+  $('reportText').textContent =
+    'This saves the shape and colors of the room as small squares, so the problem can be found. It has no photos and no names.';
+  $('faults').hidden = false;
+  $('reportBack').textContent = 'Cancel';
+  $('report').hidden = false;
+  $('reportTitle').focus({ preventScroll: true });
+};
+$('reportBack').onclick = () => ($('report').hidden = true);
+$('faults').onclick = async (e) => {
+  const what = e.target.closest('button')?.textContent;
+  if (!what) return;
+  const h = S.holes[S.at],
+    b = S.ball,
+    playing = S.phase === 'aim' || S.phase === 'roll';
+  $('faults').hidden = true;
+  $('reportText').textContent = 'Saving…';
+  try {
+    report = await pack(map, {
+      what,
+      build: $('build').textContent,
+      when: new Date().toISOString(),
+      inAR: !!S.eyes,
+      depth: !!S.eyes?.depth,
+      phase: S.phase,
+      seed: S.seed,
+      count: S.count,
+      level: S.level,
+      hole: playing ? S.at + 1 : null,
+      holes: playing ? S.holes.map((q) => ({ name: q.name, kind: q.kind, tee: q.tee, cup: q.cup })) : [],
+      found: (playing ? S.R.found : S.found).map(({ kind, c, h, sure }) => ({ kind, c, h, sure })),
+      ball: playing ? { at: [b.x, b.y, b.z], putt: S.putted || null, strokes: S.strokes, on: h.name } : null,
+      floorAt: W.root.position.toArray(),
+    });
+    try {
+      localStorage.setItem(SAVED, report);
+    } catch {
+      // still here until the page closes
+    }
+    $('reportTitle').textContent = 'Saved';
+    $('reportText').textContent = S.eyes
+      ? 'Keep playing. When you leave AR, you can share it from the start screen.'
+      : 'Keep playing. You can share it from the start screen.';
+  } catch {
+    $('reportTitle').textContent = 'That didn’t save';
+    $('reportText').textContent = 'This browser can’t make a report. A screenshot helps too.';
+  }
+  $('reportBack').textContent = 'Close';
+};
+$('reportSend').onclick = async () => {
+  const file = new File([report], 'living-room-links-report.txt', { type: 'text/plain' });
+  try {
+    if (navigator.canShare?.({ files: [file] })) return await navigator.share({ files: [file] });
+  } catch (e) {
+    if (e.name === 'AbortError') return; // changed their mind
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(file);
+  a.download = file.name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+};
+$('reportDrop').onclick = () => {
+  report = null;
+  try {
+    localStorage.removeItem(SAVED);
+  } catch {
+    // it was never kept
+  }
+  offerReport();
 };
 const leaveAR = () => {
   S.leaving = true;
@@ -659,33 +893,29 @@ function scanning(t) {
   if (t - lastTick < 0.3) return;
   lastTick = t;
   W.showScan(map);
-  // Say so as soon as a staircase is recognised, so the player knows it worked
-  if (!S.stairs && t - (S.lookedAt || 0) > 3) {
+  // Name what's been seen, so the player knows what worked and can correct the rest
+  if (t - S.lookedAt > 2 && $('what').hidden) {
     S.lookedAt = t;
-    const n = map.floor.length,
-      thing = new Uint8Array(n),
-      free = new Uint8Array(n);
-    for (let i = 0; i < n; i++) {
-      thing[i] = map.isThing(i) ? 1 : 0;
-      free[i] = map.isFloor(i) ? 1 : 0;
-    }
-    const got = !!findStairs(thing, map.tall, free);
-    if (got && !S.stairs) sound.blip(12);
-    S.stairs = got;
+    const fixes = map.fixes;
+    builder.look(map).then(
+      // skip an answer from before the player's latest correction
+      (now) => now && S.phase === 'scan' && $('what').hidden && fixes === map.fixes && settle(now),
+      () => {}, // the next look may work
+    );
   }
   const k = Math.min(1, map.clearArea() / NEED);
   meter(k);
   $('scanGo').disabled = k < 1;
-  if (performance.now() - (S.stuckAt || -9e9) < 5000) return;
+  if (performance.now() < S.hintTill) return;
   $('scanTip').textContent =
     k < 1
       ? S.stairs
         ? 'Found your stairs! Now show me more clear floor, until the bar is full.'
-        : 'Look slowly over the floor and along the furniture. Green dots are clear floor. Yellow dots are things to use. Tap a book or box to make sure it’s in the game.'
+        : 'Look slowly over the floor and along the furniture. Green dots are clear floor. Yellow dots are things to use. Tap a name if it’s wrong.'
       : S.stairs
-        ? 'Found your stairs! They’ll be one of your holes. Keep looking around, or build it now.'
+        ? 'Found your stairs! They’ll be one of your holes. Tap a name if it’s wrong, or build it now.'
         : S.eyes.depth
-          ? 'That’s enough for a course. Want it harder? Put books, boxes or toys on the floor, look at them, then build.'
+          ? 'That’s enough for a course. Tap a name if it’s wrong. Tap a book or toy I missed to add it.'
           : 'That’s enough for a course. Keep looking around for more holes, or build it now.';
 }
 
@@ -784,6 +1014,8 @@ function markAt(x, y) {
       i = cellAt(px, pz);
     if (i < 0) return;
     if (py > (map.isThing(i) ? map.tall[i] : 0)) continue;
+    const named = S.found[thingAt(S.found, px, pz)];
+    if (named) return ask(named);
     const old = map.marks.findIndex((q) => Math.hypot(q[0] - px, q[1] - pz) < 0.2);
     if (old >= 0) map.marks.splice(old, 1);
     else {
@@ -793,8 +1025,8 @@ function markAt(x, y) {
     sound.blip(old >= 0 ? 2 : 9);
     sound.buzz(15);
     W.showScan(map);
-    $('scanTip').textContent = old >= 0 ? 'OK, I’ll leave that one out.' : 'Got it. I’ll build that into the course.';
-    S.stuckAt = performance.now() - 2500;
+    S.lookedAt = 0;
+    hint(old >= 0 ? 'OK, I’ll leave that one out.' : 'Got it. I’ll build that into the course.');
     return;
   }
 }
@@ -806,16 +1038,15 @@ touch.onpointerup = (e) => {
     t.x = drag.g.position.x;
     t.z = drag.g.position.z;
     tip('Redesigning around it…');
-    setTimeout(() => {
-      const kept = [S.holes, S.R];
-      if (buildRoom()) {
+    buildRoom(true).then((n) => {
+      if (n === null || S.phase !== 'move') return;
+      if (n) {
         W.showHole(S.holes[Math.min(S.scores.length, S.holes.length - 1)], S.R);
         tip('The course changed to fit. Move something else, or tap Play this.');
       } else {
-        [S.holes, S.R] = kept;
         tip('No room for a hole now. Try moving something out of the way.');
       }
-    }, 40);
+    });
   }
   ptr = drag = null;
 };
@@ -825,6 +1056,7 @@ touch.onpointercancel = () => {
 };
 function hit() {
   const { dir, power } = S.aim;
+  S.putted = { from: [S.ball.x, S.ball.y, S.ball.z], dir, power, t: S.t };
   putt(S.ball, ...dir, power);
   S.aim = null;
   S.keys.on = false;
@@ -866,9 +1098,15 @@ const choose = (n) => {
   S.count = n;
   for (const b of $('count').children) b.ariaPressed = +b.dataset.n === n;
 };
+const setLevel = (n) => {
+  S.level = n;
+  for (const b of $('level').children) b.ariaPressed = +b.dataset.n === n;
+};
 try {
   const n = +localStorage.getItem('links-holes');
   if ([4, 6, 9].includes(n)) choose(n);
+  const l = localStorage.getItem('links-level');
+  if (['0', '1', '2'].includes(l)) setLevel(+l);
 } catch {
   // private browsing: just start at six
 }
@@ -882,6 +1120,16 @@ $('count').onclick = (e) => {
     // not remembered, but still chosen
   }
 };
+$('level').onclick = (e) => {
+  if (!e.target.dataset.n) return;
+  setLevel(+e.target.dataset.n);
+  try {
+    localStorage.setItem('links-level', S.level);
+  } catch {
+    // not remembered, but still chosen
+  }
+};
+icon('wrong', 'problem', 'Something’s wrong');
 // A little floor plan of each practice room
 function plan(r) {
   const c = document.createElement('canvas'),
@@ -933,6 +1181,7 @@ $('change').onclick = () => {
     W.hideBehind(null);
     W.aimArrow(S.ball, null);
     S.phase = 'scan';
+    S.lookedAt = 0;
     $('scanGo').textContent = 'Build my course';
     screen('scan');
     return;
@@ -1098,15 +1347,15 @@ function powerBar() {
 // ---- Every frame ----
 let before = 0;
 function placeCamera(dt) {
-  const mv = S.phase === 'move',
+  const mv = S.phase === 'move' || S.phase === 'build', // stand back and see the whole room
     menuing = S.phase === 'menu',
     h = S.holes[S.at];
-  if (menuing) {
+  if (menuing && h) {
     if (!W.calm) cam.az += dt * 0.08;
     cam.el = 0.72;
     cam.to.set((h.tee[0] + h.cup[0]) / 2, 0.1, (h.tee[1] + h.cup[1]) / 2);
   } else if (mv) cam.to.set(0, 0, 0);
-  else cam.to.set(S.ball.x, S.ball.y, S.ball.z);
+  else if (S.ball && S.phase !== 'build') cam.to.set(S.ball.x, S.ball.y, S.ball.z);
   if (cam.want != null && !menuing) {
     cam.az += Math.atan2(Math.sin(cam.want - cam.az), Math.cos(cam.want - cam.az)) * Math.min(1, dt * 4);
   }
@@ -1159,13 +1408,18 @@ function findBall(show) {
 }
 export function tick(ms, frame) {
   const t = ms / 1000,
-    dt = Math.min(0.06, t - before || 0);
+    dt = Math.min(0.06, t - before || 0),
+    lively = ['aim', 'roll', 'move'].includes(S.phase);
+  // A practice room needs no more than 60 pictures a second, and a menu only 30. AR sets its own pace.
+  if (!S.eyes && before && dt < (lively ? 0.014 : 0.03)) return;
   before = t;
   S.t = t;
   if (S.eyes && frame) {
     S.eyes.tick(frame, map, S.phase === 'scan');
-    if (S.phase === 'find' || S.phase === 'scan') scanning(t);
-    else if (S.eyes.night !== W.things.night) {
+    if (S.phase === 'find' || S.phase === 'scan') {
+      scanning(t);
+      placeLabels();
+    } else if (S.eyes.night !== W.things.night) {
       W.things.night = S.eyes.night;
       if (S.phase === 'aim' && S.eyes.night) tip('The room got dark, so the fireflies came out.', 5000);
     }
@@ -1223,7 +1477,7 @@ export function tick(ms, frame) {
   W.updateWorld(dt, t, S.phase === 'menu' ? null : b);
   if (b) {
     eyeCam().getWorldPosition(eye);
-    W.drawBall(b, S.phase !== 'find' && S.phase !== 'scan' && S.phase !== 'move', S.phase === 'aim', eye);
+    W.drawBall(b, !['find', 'scan', 'move', 'build'].includes(S.phase), S.phase === 'aim', eye);
   }
   const playing = S.phase === 'aim' || S.phase === 'roll';
   if (S.eyes && playing) W.keepInSight(eye, b, h, t);
@@ -1234,6 +1488,7 @@ export function tick(ms, frame) {
   powerBar();
   demo(t);
   sound.music(playing || ['done', 'pass', 'wait'].includes(S.phase));
+  W.shadows(S.phase === 'roll' || S.phase === 'move');
   W.renderer.render(W.scene, W.camera);
 }
 // Phones sometimes take the graphics away when memory runs low. Rebuild the hole when they come back.
@@ -1252,7 +1507,7 @@ canAR().then((ok) => {
       ? 'This preview can’t use the camera. Try a practice room here. Your own room works once the game is on its own site.'
       : 'To play in your own room, open the game in Chrome on an Android phone that supports AR.';
 });
-document.fonts.ready.then(() => S.phase === 'menu' && W.showHole(S.holes[S.at], S.R));
+document.fonts.ready.then(() => S.phase === 'menu' && S.holes[S.at] && W.showHole(S.holes[S.at], S.R));
 if (location.hostname === 'localhost')
   window.lab = {
     S,

@@ -1,0 +1,93 @@
+// Designs courses on a second thread, so the picture never freezes while a phone thinks.
+import { RoomMap } from './room-map.js';
+import { designCourse, landOn } from './course.js';
+import { nameThings, stairsIn } from './found.js';
+
+// ---- The jobs themselves, which run on either thread ----
+const jobs = {
+  design({ map, seed, count, level }, say) {
+    const { holes, R } = designCourse(map, seed, count, level, say);
+    // functions can't be sent between threads
+    for (const h of holes) delete h.land;
+    delete R.map;
+    return { holes, R };
+  },
+  look({ map }) {
+    const R = map.read();
+    return nameThings(R, stairsIn(R));
+  },
+};
+const inWorker = typeof document === 'undefined' && typeof self !== 'undefined' && !!self.postMessage;
+if (inWorker)
+  self.onmessage = ({ data: { id, job, args } }) => {
+    args.map = Object.assign(new RoomMap(), args.map);
+    try {
+      self.postMessage({ id, done: jobs[job](args, (text) => self.postMessage({ id, say: text })) });
+    } catch (e) {
+      self.postMessage({ id, failed: String(e?.stack || e) });
+    }
+  };
+
+// ---- The page's side ----
+let worker = null,
+  usable = true,
+  last = 0;
+const waiting = new Map();
+// Runs a job without the second thread, for browsers that won't start one
+const here = async (job, args, say) => {
+  await new Promise((r) => setTimeout(r, 60)); // let a message appear first
+  return structuredClone(jobs[job](args, say || (() => {})));
+};
+function start() {
+  worker = new Worker(new URL('./builder.js', import.meta.url), { type: 'module' });
+  worker.onmessage = ({ data }) => {
+    const w = waiting.get(data.id);
+    if (!w) return;
+    if (data.say) return w.say?.(data.say);
+    waiting.delete(data.id);
+    if (data.failed) w.no(new Error(data.failed));
+    else w.yes(data.done);
+  };
+  worker.onerror = () => {
+    // It couldn't start. Do everything waiting on this thread instead.
+    usable = false;
+    worker = null;
+    for (const [id, w] of [...waiting]) {
+      waiting.delete(id);
+      here(w.job, w.args, w.say).then(w.yes, w.no);
+    }
+  };
+}
+function run(job, args, say) {
+  if (usable && !worker)
+    try {
+      start();
+    } catch {
+      usable = false;
+    }
+  if (!usable) return here(job, args, say);
+  return new Promise((yes, no) => {
+    const id = ++last;
+    waiting.set(id, { job, args, say, yes, no });
+    worker.postMessage({ id, job, args });
+  });
+}
+let newest = 0;
+// Gives { holes, R }, or null if a newer course was asked for in the meantime
+export async function design(map, options, say) {
+  const mine = ++newest;
+  // Whatever it was doing doesn't matter now
+  if (worker && waiting.size) {
+    worker.terminate();
+    worker = null;
+    for (const w of waiting.values()) w.yes(null);
+    waiting.clear();
+  }
+  const got = await run('design', { map, ...options }, (text) => mine === newest && say?.(text));
+  if (!got || mine !== newest) return null;
+  got.R.map = map;
+  for (const h of got.holes) h.land = landOn(got.R);
+  return got;
+}
+// Names what has been scanned so far. Gives null if it's still busy.
+export const look = async (map) => (waiting.size ? null : run('look', { map }));

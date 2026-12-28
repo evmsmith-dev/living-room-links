@@ -422,12 +422,14 @@ h3 {
   height: 26px;
 }
 
-#updateBox {
+#updateBox:not([hidden]),
+#reportBox:not([hidden]) {
   display: flex;
   align-items: center;
   gap: 8px;
 }
-#updateBox p {
+#updateBox p,
+#reportBox p {
   flex: 1;
 }
 .text {
@@ -435,20 +437,20 @@ h3 {
   color: var(--chalk);
   text-decoration: underline;
 }
-#count {
+.three {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   background: var(--deep);
   border-radius: 14px;
   padding: 4px;
 }
-#count button {
+.three button {
   border-radius: 10px;
   background: none;
   color: var(--chalk);
   padding: 8px 4px;
 }
-#count button[aria-pressed='true'] {
+.three button[aria-pressed='true'] {
   background: var(--ball);
   color: var(--ink);
 }
@@ -507,6 +509,89 @@ h3 {
 }
 .ar #scan {
   padding-bottom: 104px;
+}
+/* Names on the real things, while scanning */
+#names {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+#names button {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: auto;
+  min-height: 44px;
+  padding: 6px 14px;
+  border-radius: 22px;
+  background: var(--ball);
+  color: var(--ink);
+  font-size: 16px;
+  box-shadow: 0 3px 12px #0d1c5a55;
+}
+#names button.sure {
+  background: var(--chalk);
+  color: var(--cobalt);
+}
+#kinds {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+#kinds button {
+  padding: 12px 4px;
+  background: #dfe5f7;
+  color: var(--ink);
+  box-shadow: none;
+}
+#kinds button[aria-pressed='true'] {
+  background: var(--cobalt);
+  color: var(--chalk);
+}
+#kinds .wide {
+  grid-column: 1 / -1;
+}
+#faults {
+  display: grid;
+  gap: 8px;
+}
+#faults button {
+  background: #dfe5f7;
+  color: var(--ink);
+  box-shadow: none;
+}
+#faults[hidden] {
+  display: none;
+}
+#busy:not([hidden]) {
+  position: absolute;
+  inset: auto 14px 40%;
+  margin: auto;
+  width: fit-content;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+#busy i {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #fff, #d9deea 70%);
+  box-shadow: 0 1px 4px #0d1c5a66;
+  animation: hop 0.7s cubic-bezier(0.3, 0, 0.7, 1) infinite alternate;
+}
+@keyframes hop {
+  from {
+    transform: translateY(5px);
+  }
+  to {
+    transform: translateY(-7px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #busy i {
+    animation: none;
+  }
 }
 .bar {
   display: flex;

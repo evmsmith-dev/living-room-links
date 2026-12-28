@@ -1,0 +1,123 @@
+// Puts names to what the scan found, so the player can see them and put any wrong ones right.
+// The guesses come only from size, height and shape.
+import { CELL, N, at, centre, groups } from './room-map.js';
+import { findStairs, onStairs } from './stairs.js';
+
+export const NAMES = {
+  stairs: 'Stairs',
+  couch: 'Couch',
+  bed: 'Bed',
+  chair: 'Chair',
+  table: 'Table',
+  footstool: 'Footstool',
+  box: 'Box',
+  book: 'Book',
+  toy: 'Toy',
+  rug: 'Rug',
+  furniture: 'Furniture',
+  nothing: 'Left out',
+  floor: 'Just floor',
+};
+export const SMALL = ['footstool', 'box', 'book', 'toy'];
+const area = (cells) => cells.length * CELL * CELL;
+const sides = (i) => [i - 1, i + 1, i - N, i + N];
+
+// Every square of a correction, and the squares around it, because the scan keeps filling in edges
+export function spread(cells, by = 1) {
+  const out = new Set(cells);
+  for (let k = 0; k < by; k++) for (const i of [...out]) for (const j of sides(i)) out.add(j);
+  return [...out].filter((i) => i >= 0 && i < N * N);
+}
+// Looks for stairs, minding what the player said is or isn't one
+export function stairsIn(R) {
+  const thing = R.thing.slice(),
+    fixes = R.map.fixes;
+  for (const f of fixes) if (f.kind !== 'stairs') for (const i of spread(f.cells, 2)) thing[i] = 0;
+  const sure = fixes.find((f) => f.kind === 'stairs');
+  return (sure && findStairs(thing, R.tall, R.free, sure)) || findStairs(thing, R.tall, R.free);
+}
+
+function band(R, skip, from, to) {
+  const m = new Uint8Array(N * N);
+  for (let i = 0; i < N * N; i++) if (R.thing[i] && !skip[i] && R.tall[i] >= from && R.tall[i] < to) m[i] = 1;
+  return groups(m).list;
+}
+// Much of a thin strip beside something taller is only that thing's blurred edge
+const smear = (R, cells, top) =>
+  cells.filter((i) => sides(i).some((j) => R.thing[j] && R.tall[j] >= top)).length > cells.length * 0.3;
+
+function guess(cells, R) {
+  const hs = cells.map((i) => R.tall[i]).sort((a, b) => a - b),
+    q = (k) => hs[Math.floor((hs.length - 1) * k)],
+    size = area(cells),
+    h = q(0.8),
+    // a back rises well above the seat, and a table doesn't
+    backed = q(0.95) - q(0.35) > 0.17 && q(0.95) > 0.6;
+  let kind;
+  if (size > 5) kind = 'furniture';
+  else if (h < 0.1) kind = size < 0.02 ? 'toy' : 'book';
+  else if (backed) kind = size > 0.75 ? 'couch' : 'chair';
+  else if (size > 2.1 && h < 0.75) kind = 'bed';
+  else if (size > 0.26) kind = 'table';
+  else if (h > 0.62) kind = 'table';
+  else if (h > 0.3 && size > 0.09) kind = 'footstool';
+  else kind = size < 0.04 ? 'toy' : 'box';
+  return { kind, h };
+}
+
+export function nameThings(R, stairs) {
+  const skip = new Uint8Array(N * N),
+    out = [],
+    add = (cells, kind, h) => {
+      const pts = cells.map(centre),
+        c = [0, 1].map((k) => pts.reduce((s, p) => s + p[k], 0) / pts.length);
+      out.push({ kind, cells, c, h, sure: false });
+    };
+  if (stairs) {
+    const cells = [];
+    for (let i = 0; i < N * N; i++) {
+      if (!R.thing[i]) continue;
+      const [t, side] = onStairs(stairs, ...centre(i));
+      if (t < -0.12 || t > 3.5 || Math.abs(side) > stairs.half + 0.15) continue;
+      skip[i] = 1;
+      if (t < stairs.steps * stairs.run) cells.push(i);
+    }
+    if (cells.length) add(cells, 'stairs', stairs.rise * 2);
+  }
+  for (const [from, to, least] of [
+    [0.17, 1.2, 4],
+    [0.02, 0.17, 4],
+  ])
+    for (const cells of band(R, skip, from, to)) {
+      if (cells.length < least || smear(R, cells, to)) continue;
+      const { kind, h } = guess(cells, R);
+      add(cells, kind, h);
+    }
+  const rugs = new Uint8Array(N * N);
+  for (let i = 0; i < N * N; i++) rugs[i] = R.free[i] && R.patch[i] < 6 ? 1 : 0;
+  for (const cells of groups(rugs).list) if (area(cells) > 0.25) add(cells, 'rug', 0);
+  // What the player said always wins
+  for (const f of R.map.fixes) {
+    const mine = new Set(f.cells),
+      best = out
+        .map((o) => ({ o, n: o.cells.filter((i) => mine.has(i)).length }))
+        .filter((q) => (q.o.kind === 'rug') === !!f.flat && q.n > Math.min(q.o.cells.length, mine.size) * 0.3)
+        .sort((a, b) => b.n - a.n)[0]?.o;
+    if (best && best.kind !== 'stairs') Object.assign(best, { kind: f.kind, sure: true });
+    else if (best) best.sure = f.kind === 'stairs';
+    else if (['nothing', 'floor', 'stairs'].includes(f.kind)) {
+      add(f.cells, f.kind, f.kind === 'stairs' ? 0.3 : 0);
+      out.at(-1).sure = true;
+      // said to be stairs, but the steps can't be made out yet
+      out.at(-1).unseen = f.kind === 'stairs';
+    }
+  }
+  // Two fixes can't both hold the same stairs, and a phone screen only has room for so many names
+  const rank = (o) =>
+    (o.sure ? 0 : 3) + (o.kind === 'stairs' ? 0 : SMALL.includes(o.kind) ? 1 : 2) - Math.min(0.9, area(o.cells) / 6);
+  return out.sort((a, b) => rank(a) - rank(b)).slice(0, 12);
+}
+export const thingAt = (found, x, z) => {
+  const i = at(x, z);
+  return found.findIndex((f) => f.kind !== 'rug' && f.cells.includes(i));
+};

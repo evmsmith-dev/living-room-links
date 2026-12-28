@@ -41,6 +41,7 @@ test('a practice round, putting with a finger', async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('#ar')).toBeHidden();
   await page.getByRole('button', { name: 'Living room' }).click();
+  await expect(page.locator('#play')).toBeVisible({ timeout: 20_000 });
   await page.waitForTimeout(3000);
   const [x, y] = await page.evaluate(() => {
     const v = window.lab.W.ballMesh.position.clone().project(window.lab.W.camera);
@@ -70,6 +71,7 @@ test('a practice round, putting with a finger', async ({ page }) => {
 test('moving the furniture redesigns the course', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Kitchen' }).click();
+  await expect(page.locator('#play')).toBeVisible({ timeout: 20_000 });
   const paths = () => page.evaluate(() => JSON.stringify(window.lab.S.holes.map((h) => h.path)));
   const before = await paths();
   await page.getByRole('button', { name: 'Move furniture' }).click();
@@ -166,9 +168,48 @@ test('AR: scan a room, play in it, turn the lights off, move a table', async ({ 
   expect(learned.area).toBeGreaterThan(8);
   expect(learned.rug).toBeGreaterThan(0.7);
   expect(Math.abs(learned.floorY + 1.45)).toBeLessThan(0.03);
+  // pictures are only taken now and then, to save battery
+  expect(learned.pictures).toBeGreaterThan(20);
+  expect(learned.pictures).toBeLessThan(learned.reads);
 
+  // It names what it saw. Put one right, and the course uses the new name.
+  await page.evaluate(() => {
+    const [couch] = window.phone.room.things;
+    window.phone.stand(couch.x * 0.2, couch.z * 0.2 + 0.4, couch.x, couch.z, 0.3);
+  });
+  const couch = page.getByRole('button', { name: 'Couch. Change this' });
+  await expect(couch).toBeVisible({ timeout: 20_000 });
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/ar-names.png` });
+  await couch.click();
+  await expect(page.getByRole('heading', { name: 'What is this?' })).toBeVisible();
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/ar-what.png` });
+  await page.getByRole('button', { name: 'Bed', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Bed. Change this' })).toBeVisible();
+  await page.waitForTimeout(5000);
+  await expect(page.getByRole('button', { name: 'Bed. Change this' })).toBeVisible();
+
+  // Building runs on a second thread, so the picture keeps moving
+  await page.evaluate(() => {
+    let last = performance.now();
+    window.worst = 0;
+    window.beat = setInterval(() => {
+      const now = performance.now();
+      if (window.lab.S.phase === 'build') window.worst = Math.max(window.worst, now - last);
+      last = now;
+    }, 10);
+  });
   await page.getByRole('button', { name: 'Build my course' }).click();
   await expect(page.locator('#play')).toBeVisible({ timeout: 20_000 });
+  console.log(`  longest pause while building: ${Math.round(await page.evaluate(() => window.worst))} ms`);
+  expect(await page.evaluate(() => window.lab.S.R.found.some((f) => f.kind === 'bed' && f.sure))).toBe(true);
+  // and none at all while playing
+  const idle = await page.evaluate(async () => {
+    const was = window.phone.pictures,
+      reads = window.phone.depthReads;
+    await new Promise((r) => setTimeout(r, 1500));
+    return [window.phone.pictures - was, window.phone.depthReads - reads];
+  });
+  expect(idle).toEqual([0, 0]);
   const holes = await page.evaluate(() => window.lab.S.holes.map((h) => `${h.name} (${h.themeName}): ${h.why}`));
   console.log('  ' + holes.join('\n  '));
   expect(holes.length).toBeGreaterThanOrEqual(4);
@@ -369,4 +410,27 @@ test('a hand shows how to putt once, and sound can be turned off', async ({ page
   await expect(page.getByRole('button', { name: 'Sound is off' })).toBeVisible();
   await page.waitForTimeout(4500);
   await expect(page.locator('#hand')).toBeHidden();
+});
+
+test('easy, a saved problem report, and sharing it', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Easy' }).click();
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Easy' })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Hallway' }).click();
+  await page.getByRole('button', { name: 'Something’s wrong' }).click({ timeout: 20_000 });
+  await page.getByRole('button', { name: 'The ball did something odd' }).click();
+  await expect(page.locator('#reportTitle')).toHaveText('Saved');
+  await page.getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('button', { name: 'Leave' }).click();
+  // it survives closing the game
+  await page.reload();
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Share it' }).click();
+  const saved = JSON.parse(readFileSync(await (await download).path(), 'utf8'));
+  expect(saved.level).toBe(0);
+  expect(saved.what).toBe('The ball did something odd');
+  expect(saved.found.some((f) => f.kind === 'stairs')).toBe(true);
+  await page.getByRole('button', { name: 'Delete' }).click();
+  await expect(page.locator('#reportBox')).toBeHidden();
 });

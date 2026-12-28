@@ -1,5 +1,6 @@
 // Picks out single objects standing on open floor, such as books, boxes and footstools.
 import { CELL, N, at, centre } from './room-map.js';
+import { SMALL } from './found.js';
 
 const AROUND = [-2, -1, 0, 1, 2].flatMap((a) => [-2, -1, 0, 1, 2].map((b) => [a * 3, b * 3]));
 // Things too low for the main scan, such as a stack of books, show as a small rise in the average floor height
@@ -39,7 +40,9 @@ export function findObjects(R) {
     const hs = cells.map((i) => R.tall[i]).sort((a, b) => a - b),
       h = hs[Math.floor(hs.length * 0.85)];
     if (h > 1.1) return;
-    const marked = R.map.marks.some((m) => Math.hypot(m[0] - c[0], m[1] - c[1]) < size + 0.12);
+    const marked =
+      R.map.marks.some((m) => Math.hypot(m[0] - c[0], m[1] - c[1]) < size + 0.12) ||
+      R.map.fixes.some((f) => SMALL.includes(f.kind) && Math.hypot(f.x - c[0], f.z - c[1]) < size + 0.12);
     out.push({ id, c, size, h, marked });
   });
   return out.sort((a, b) => b.marked - a.marked || a.h - b.h);

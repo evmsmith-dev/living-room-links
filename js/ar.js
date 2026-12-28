@@ -21,6 +21,13 @@ export async function startAR(overlay, onEnd) {
     domOverlay: { root: overlay },
     depthSensing: { usagePreference: ['cpu-optimized'], dataFormatPreference: ['luminance-alpha', 'float32'] },
   });
+  // three.js copies the camera picture on every frame if it knows it may. We need one now and then, only while
+  // scanning, so don't tell it. This saves a lot of battery.
+  const features = session.enabledFeatures;
+  if (features)
+    try {
+      Object.defineProperty(session, 'enabledFeatures', { value: features.filter((f) => f !== 'camera-access') });
+    } catch {}
   await renderer.xr.setSession(session);
   const space = renderer.xr.getReferenceSpace(),
     viewer = await session.requestReferenceSpace('viewer');
@@ -72,6 +79,7 @@ export async function startAR(overlay, onEnd) {
     anchorStart = null,
     rootStart = null,
     ticks = 0,
+    measuring = true,
     pixels = null;
   const shot = cameraReader(session);
   session.addEventListener('end', () => {
@@ -107,6 +115,16 @@ export async function startAR(overlay, onEnd) {
 
   eyes.tick = (frame, map, sensing) => {
     ticks++;
+    // Measuring depth is hard work for the phone, so stop between scans, where Chrome allows it
+    if (sensing !== measuring) {
+      measuring = sensing;
+      try {
+        if (sensing) session.resumeDepthSensing?.();
+        else session.pauseDepthSensing?.();
+      } catch {}
+    }
+    // Once depth works, one ray for the floor is enough
+    if (eyes.depth && rays.length > 1) for (const r of rays.splice(1)) r.cancel?.();
     const pose = frame.getViewerPose(space);
     // Without a position, the picture can't line up with the room
     eyes.lost = !pose || pose.emulatedPosition;
@@ -145,7 +163,7 @@ export async function startAR(overlay, onEnd) {
         for (let b = -1.5; b <= 1.5; b++) map.add(p.x + a * 0.06, p.y, p.z + b * 0.06, null, 0.01);
     });
     if (asked && eyes.hit) placeFloor();
-    if (probe && ticks % 6 === 0) {
+    if (probe && ticks % 12 === 0) {
       const l = frame.getLightEstimate(probe),
         s = l?.sphericalHarmonicsCoefficients;
       if (s) see((s[0] + s[1] + s[2]) / 3);
@@ -206,7 +224,7 @@ export async function startAR(overlay, onEnd) {
     }
   };
   function see(l) {
-    eyes.light = eyes.light === null ? l : eyes.light + (l - eyes.light) * 0.25;
+    eyes.light = eyes.light === null ? l : eyes.light + (l - eyes.light) * 0.4;
     if (eyes.light > eyes.base) eyes.base = eyes.light;
     // Two thresholds, so it doesn't flicker at the edge
     if (eyes.light < eyes.base * 0.42) eyes.night = true;

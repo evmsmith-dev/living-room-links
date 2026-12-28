@@ -31,15 +31,25 @@
             <button class="plain" id="update">Update</button>
             <button class="text" id="updateLater">Later</button>
           </div>
+          <div id="reportBox" hidden>
+            <p>Your problem report is ready.</p>
+            <button class="plain" id="reportSend">Share it</button>
+            <button class="text" id="reportDrop">Delete</button>
+          </div>
           <div id="who" class="seg" role="group" aria-label="Players">
             <button id="solo" aria-pressed="true">Just me</button>
             <button id="partyOpen" aria-pressed="false">Party</button>
           </div>
           <button id="partyLine" hidden></button>
-          <div id="count" role="group" aria-label="Number of holes">
+          <div id="count" class="three" role="group" aria-label="Number of holes">
             <button data-n="4" aria-pressed="false">4 holes</button>
             <button data-n="6" aria-pressed="true">6 holes</button>
             <button data-n="9" aria-pressed="false">9 holes</button>
+          </div>
+          <div id="level" class="three" role="group" aria-label="Difficulty">
+            <button data-n="0" aria-pressed="false">Easy</button>
+            <button data-n="1" aria-pressed="true">Normal</button>
+            <button data-n="2" aria-pressed="false">Tricky</button>
           </div>
           <button class="go" id="ar" hidden>
             <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -58,7 +68,10 @@
         </div>
       </main>
 
+      <p id="busy" class="tip" role="status" hidden><i aria-hidden="true"></i><span></span></p>
+
       <section id="scan" hidden>
+        <div id="names"></div>
         <p class="tip" id="scanTip" role="status"></p>
         <div class="bar">
           <div id="meter" role="progressbar" aria-label="Clear floor found" aria-valuemin="0" aria-valuemax="100">
@@ -66,6 +79,7 @@
           </div>
           <button class="go" id="scanGo">This is the floor</button>
           <button class="plain" id="scanX">Stop</button>
+          <button class="plain" id="scanWrong">Something’s wrong</button>
         </div>
       </section>
 
@@ -82,6 +96,7 @@
           <button class="round" id="change"></button>
           <button class="round" id="lamp" aria-pressed="true"></button>
           <button class="round" id="sound"></button>
+          <button class="round" id="wrong"></button>
           <button class="round" id="quit" aria-label="Leave" title="Leave">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
           </button>
@@ -139,6 +154,24 @@
         <p>It ends for everyone, without a winner.</p>
         <button class="go" id="askStay">Keep playing</button>
         <button class="plain" id="askEnd">End the party</button>
+      </section>
+
+      <section id="what" class="sheet" role="dialog" aria-labelledby="whatTitle" hidden>
+        <h2 id="whatTitle" tabindex="-1">What is this?</h2>
+        <div id="kinds"></div>
+        <button class="text" id="whatBack">Cancel</button>
+      </section>
+
+      <section id="report" class="sheet" role="dialog" aria-labelledby="reportTitle" hidden>
+        <h2 id="reportTitle" tabindex="-1">What went wrong?</h2>
+        <p id="reportText"></p>
+        <div id="faults">
+          <button class="plain">It got something in my room wrong</button>
+          <button class="plain">The course is in the wrong place</button>
+          <button class="plain">The ball did something odd</button>
+          <button class="plain">Something else</button>
+        </div>
+        <button class="text" id="reportBack">Cancel</button>
       </section>
 
       <section id="done" class="sheet" hidden>

@@ -1,7 +1,7 @@
 // Draws the course, the practice rooms and everything that grows out of the furniture.
 import * as THREE from './vendor/three.js';
 import { N, CELL, centre, at, sample } from './room-map.js';
-import { field, FINE, CUP, BALL } from './course.js';
+import { field, FINE, BALL } from './course.js';
 import { onStairs, spotOn } from './stairs.js';
 import { ground, bump, slope, swing, doorShut, sliderAt, armAt } from './physics.js';
 
@@ -28,6 +28,14 @@ sun.shadow.normalBias = 0.01;
 Object.assign(sun.shadow.camera, { left: -3.2, right: 3.2, top: 3.2, bottom: -3.2, near: 0.5, far: 9 });
 sun.position.set(1.6, 4.6, 1.2);
 root.add(sky, sun, sun.target);
+// Shadows cost as much to draw as the course itself. While the ball rests, a few a second are plenty.
+renderer.shadowMap.autoUpdate = false;
+let since = 0;
+export function shadows(moving) {
+  if (!moving && ++since < 5) return;
+  since = 0;
+  renderer.shadowMap.needsUpdate = true;
+}
 export function size() {
   if (renderer.xr.isPresenting) return;
   renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
@@ -419,7 +427,10 @@ export function showHole(h, R) {
     rnd = (n) => Math.abs(Math.sin(n * 127.1 + h.number * 31.7) * 43758.5453) % 1;
   // fairway, with a hole cut for the cup
   const cutF = h.d.map((d, k) =>
-    Math.min(d, Math.hypot(h.x0 + (k % h.nx) * FINE - h.cup[0], h.z0 + Math.floor(k / h.nx) * FINE - h.cup[1]) - CUP),
+    Math.min(
+      d,
+      Math.hypot(h.x0 + (k % h.nx) * FINE - h.cup[0], h.z0 + Math.floor(k / h.nx) * FINE - h.cup[1]) - h.cupR,
+    ),
   );
   const pos = [[], [], [], [], [], []],
     uv = [[], [], [], [], [], []];
@@ -689,15 +700,18 @@ export function showHole(h, R) {
   // cup and flag
   const cupY = ground(h, ...h.cup) + LIFT;
   const pit = new THREE.Mesh(
-    new THREE.CylinderGeometry(CUP, CUP, 0.12, 28, 1, true),
+    new THREE.CylinderGeometry(h.cupR, h.cupR, 0.12, 28, 1, true),
     new THREE.MeshStandardMaterial({ color: '#2c3344', side: THREE.BackSide }),
   );
   pit.position.set(h.cup[0], cupY - 0.06, h.cup[1]);
-  const base = new THREE.Mesh(new THREE.CircleGeometry(CUP, 28), new THREE.MeshStandardMaterial({ color: '#171c28' }));
+  const base = new THREE.Mesh(
+    new THREE.CircleGeometry(h.cupR, 28),
+    new THREE.MeshStandardMaterial({ color: '#171c28' }),
+  );
   base.rotation.x = -Math.PI / 2;
   base.position.set(h.cup[0], cupY - 0.12, h.cup[1]);
   const rim = new THREE.Mesh(
-    new THREE.RingGeometry(CUP - 0.002, CUP + 0.012, 36),
+    new THREE.RingGeometry(h.cupR - 0.002, h.cupR + 0.012, 36),
     new THREE.MeshStandardMaterial({ color: '#fff', emissive: '#fff', emissiveIntensity: 0.25 }),
   );
   rim.rotation.x = -Math.PI / 2;
@@ -726,7 +740,10 @@ export function showHole(h, R) {
   group.add(pit, base, rim, flag);
   if (roomGroup || cupY > 0.05) {
     // A practice floor or a couch is solid, so paint the cup's shadow just above it
-    const dark = new THREE.Mesh(new THREE.CircleGeometry(CUP, 28), new THREE.MeshBasicMaterial({ color: '#1b2130' }));
+    const dark = new THREE.Mesh(
+      new THREE.CircleGeometry(h.cupR, 28),
+      new THREE.MeshBasicMaterial({ color: '#1b2130' }),
+    );
     dark.rotation.x = -Math.PI / 2;
     dark.position.set(h.cup[0], cupY - 0.002, h.cup[1]);
     group.add(dark);
@@ -1135,7 +1152,7 @@ export function drawBall(b, show, playing, eyeWorld) {
   const y = b.in ? (b.cup || 0) + LIFT + BALL - fall * 0.1 + knockUp : b.y + LIFT + BALL;
   if (b.in && shown) {
     const c = shown.h.cup,
-      r = Math.min(Math.hypot(b.x - c[0], b.z - c[1]), CUP - BALL * 0.7) * Math.max(0.25, 1 - sunk * 1.6),
+      r = Math.min(Math.hypot(b.x - c[0], b.z - c[1]), shown.h.cupR - BALL * 0.7) * Math.max(0.25, 1 - sunk * 1.6),
       a = Math.atan2(b.z - c[1], b.x - c[0]) + sunk * 11 * Math.max(0, 1 - sunk);
     ballMesh.position.set(c[0] + Math.cos(a) * r, y, c[1] + Math.sin(a) * r);
   } else ballMesh.position.set(b.x, y, b.z);
@@ -1398,7 +1415,7 @@ export function updateWorld(dt, t, b) {
   const ring = (ripple.userData.t += dt / 0.7);
   ripple.visible = ring < 1;
   if (ring < 1) {
-    ripple.scale.setScalar(CUP + (1 - (1 - ring) ** 3) * ripple.userData.size);
+    ripple.scale.setScalar((shown?.h.cupR || 0.06) + (1 - (1 - ring) ** 3) * ripple.userData.size);
     ripple.material.opacity = 1 - ring;
   }
   if (!shown) {

@@ -8,7 +8,8 @@
     "test:unit": "node --test tests/course.test.js tests/party.test.js",
     "test:play": "npm run stage && playwright test",
     "lint": "eslint . && prettier --check index.html style.css js/*.js sw.js scripts tests",
-    "stage": "node scripts/stage.js"
+    "stage": "node scripts/stage.js",
+    "report": "node scripts/look-report.js"
   },
   "devDependencies": {
     "@playwright/test": "1.66.1",
