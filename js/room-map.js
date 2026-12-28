@@ -99,6 +99,55 @@ export function sample(f, x, z) {
     k = j * N + i;
   return (f[k] * (1 - a) + f[k + 1] * a) * (1 - b) + (f[k + N] * (1 - a) + f[k + N + 1] * a) * b;
 }
+// A footstool pushed against a couch or wall reads as one lump with it. A flat, low block with open floor along
+// most of its edge is really a thing of its own, so give it its own group.
+function partBlocks(things, free, tall) {
+  const sides = (i) => [i - 1, i + 1, i - N, i + N],
+    core = new Uint8Array(N * N);
+  for (let i = N + 1; i < N * N - N - 1; i++) {
+    if (things.id[i] < 0 || tall[i] < 0.09 || tall[i] > 0.5) continue;
+    let level = 0;
+    for (let a = -1; a < 2; a++)
+      for (let b = -1; b < 2; b++) {
+        const j = i + a * N + b;
+        if (things.id[j] >= 0 && Math.abs(tall[j] - tall[i]) < 0.03) level++;
+      }
+    if (level > 6) core[i] = 1;
+  }
+  for (const seed of groups(core).list) {
+    const from = things.id[seed[0]],
+      whole = things.list[from],
+      hs = seed.map((i) => tall[i]).sort((a, b) => a - b),
+      h = hs[hs.length >> 1];
+    if (seed.length < 20 || hs[Math.floor(hs.length * 0.9)] - hs[Math.floor(hs.length * 0.1)] > 0.05) continue;
+    // its edges, and the blur around them, belong to it too
+    const mine = new Set(seed);
+    let rim = seed;
+    for (let k = 0; k < 5 && rim.length; k++) {
+      const next = [];
+      for (const i of rim)
+        for (const j of sides(i))
+          if (things.id[j] === from && !mine.has(j) && tall[j] < h + 0.04) {
+            mine.add(j);
+            next.push(j);
+          }
+      rim = next;
+    }
+    if (mine.size > 170 || mine.size > whole.length * 0.6) continue;
+    let open = 0,
+      shut = 0;
+    for (const i of mine)
+      for (const j of sides(i)) {
+        if (mine.has(j)) continue;
+        if (free[j]) open++;
+        else shut++;
+      }
+    if (open < shut * 1.5) continue;
+    things.list[from] = whole.filter((i) => !mine.has(i));
+    for (const i of mine) things.id[i] = things.list.length;
+    things.list.push([...mine]);
+  }
+}
 export function groups(mark) {
   const id = new Int32Array(N * N).fill(-1),
     list = [];
@@ -318,6 +367,7 @@ export class RoomMap {
     }
     for (const f of this.fixes) if (BARE.includes(f.kind)) for (const i of spread(f.cells)) patch[i] = 255;
     const things = groups(thing);
+    partBlocks(things, free, tall);
     return { map: this, free, thing, clear, patch, own, things, tall };
   }
 }

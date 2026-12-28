@@ -237,7 +237,8 @@ function level(R) {
   return (R.level = out);
 }
 const TOP = 0.95; // the highest top to tee off from
-function decks(R) {
+// least is how tall a top must be: a drop needs some height, but putting up onto a low footstool is fun too
+function decks(R, least = 0.18) {
   const flat = new Uint8Array(N * N),
     no = solid(R),
     tall = level(R);
@@ -246,7 +247,7 @@ function decks(R) {
     if (
       R.thing[i] &&
       !no[i] &&
-      h > 0.18 &&
+      h > least &&
       h < TOP &&
       [i - 1, i + 1, i - N, i + N].every((j) => !R.thing[j] || Math.abs(tall[j] - h) < 0.05)
     )
@@ -357,23 +358,29 @@ function jumpHoles(R, things) {
     if (!kind || o.soft || o.solid || out.some((q) => q.feature === kind[0])) continue;
     const top = Math.max(0.045, o.h) + 0.015;
     let best = null;
-    for (const d of TURNS)
+    const pts = R.things.list[o.id].map(centre);
+    for (const d of TURNS) {
+      // how far it really reaches this way, because a long box is narrow from the side
+      const reach = pts.map((p) => (p[0] - o.c[0]) * d[0] + (p[1] - o.c[1]) * d[1]),
+        front = CELL / 2 - Math.min(...reach),
+        back = Math.max(...reach) + CELL / 2;
       for (const ramp of [top * 4, top * 2.6]) {
         const go = (t) => [o.c[0] + d[0] * t, o.c[1] + d[1] * t],
-          up = -(o.size + Math.max(0.16, ramp));
+          up = -(front + Math.max(0.16, ramp));
         for (const run of [0.8, 0.55, 0.3])
           for (const past of [1.5, 1.1, 0.75, 0.5]) {
             const a = up - run,
-              b = o.size + past;
+              b = back + past;
             if (best && b - a <= best.len) continue;
             if (strip(R, go(a - 0.12), go(b + 0.12), 0.24, o.id))
-              best = { len: b - a, a: go(a), b: go(b), run, up: Math.max(0.16, ramp) };
+              best = { len: b - a, a: go(a), b: go(b), run, up: Math.max(0.16, ramp), over: front + back };
           }
       }
+    }
     if (!best) continue;
     const s1 = best.run,
       s2 = s1 + best.up,
-      s3 = s2 + o.size * 2 + 0.02;
+      s3 = s2 + best.over + 0.02;
     out.push({
       ...describe(R, spread([best.a, best.b])),
       kind: 'jump',
@@ -516,8 +523,11 @@ const holds = (deck, cells) => cells.filter((i) => deck.inside[i] > 0).length > 
 function climbHole(R, rand, avoid, only = null) {
   let best = null;
   const mine = (list) => (only ? list.filter((d) => holds(d, only)) : list),
-    flat = mine(decks(R).filter((d) => d.h <= 0.62));
-  for (const deck of flat.length ? flat : mine(seats(R))) {
+    flat = mine([...decks(R), ...decks(R, 0.1).filter((d) => d.h < 0.18)].filter((d) => d.h <= 0.62));
+  // a blurry couch seat will do if there's no flat top with room for a ramp
+  for (const deck of [...flat, ...mine(seats(R))]) {
+    if (deck.blurry && best && !best.deck.blurry) break;
+    const luck = rand(); // so the biggest thing in the room doesn't get every climb
     for (const d of TURNS) {
       const go = (t) => [deck.tee[0] + d[0] * t, deck.tee[1] + d[1] * t];
       let edge = 0;
@@ -531,7 +541,7 @@ function climbHole(R, rand, avoid, only = null) {
         let run = 0.4;
         while (run < 1.3 && strip(R, go(foot + run), go(foot + run + 0.1), 0.24, -9)) run += 0.1;
         const area = Math.min(0.35, deck.room) * 6,
-          score = area + run + rand() * 0.1 - (deck.id === avoid ? 1.5 : 0) + (ramp > top * 2 ? 0.3 : 0);
+          score = area + run + luck - (deck.id === avoid ? 1.5 : 0) + (ramp > top * 2 ? 0.3 : 0);
         if (best && best.score >= score) continue;
         // the cup goes well onto the top
         best = { score, deck, tee: go(foot + run), foot: go(foot), edge: go(edge), run, ramp, top, end: deck.tee };

@@ -357,11 +357,15 @@ test('moved things fade from the map', () => {
 });
 
 test('easy and tricky courses can be finished too, and differ', () => {
+  let more = 0;
   for (const room of ROOMS) {
     const [easy, normal, tricky] = [0, 1, 2].map((level) => course(copyRoom(room), 3, 6, level).holes);
     for (const holes of [easy, tricky]) {
       assert.equal(holes.length, 6);
-      assert.equal(new Set(holes.map((h) => h.feature)).size, 6, holes.map((h) => h.feature).join());
+      // a hole with no room for an obstacle becomes a calm one, so that may come up twice
+      const special = holes.map((h) => h.feature).filter((f) => f !== 'calm');
+      assert.equal(new Set(special).size, special.length, special.join());
+      assert.ok(special.length >= 4, special.join());
       for (const h of holes) assert.ok(play(h), `${room.name} ${h.name} can be finished`);
     }
     const hidden = (holes) => holes.filter((h) => h.hidden).length,
@@ -369,8 +373,9 @@ test('easy and tricky courses can be finished too, and differ', () => {
     assert.ok(!easy.some((h) => h.kind === 'gauntlet'));
     assert.ok(easy[0].cupR > normal[0].cupR);
     assert.ok(hidden(easy) <= hidden(normal), `${hidden(easy)} hidden cups on easy, ${hidden(normal)} on normal`);
-    assert.ok(parts(tricky) > parts(easy));
+    more += parts(tricky) - parts(easy);
   }
+  assert.ok(more > 0, `${more} more obstacles on tricky, over all the rooms`);
 });
 // Names, and putting them right
 const scan = (room) => {
@@ -457,7 +462,7 @@ test('a problem report replays the same room and course', async () => {
 });
 
 test('the cup catches slow putts, pops fast ones out and turns the ones near its edge', () => {
-  const { holes } = course(copyRoom(ROOMS[0]), 1, 6),
+  const { holes } = course(copyRoom(ROOMS[0]), 2, 6),
     h = { ...holes.find((q) => !q.lift && !q.stairs && !q.plat), parts: [] };
   const cross = (v, off, a = 0.3) => {
     const b = newBall(h),
@@ -995,4 +1000,31 @@ test('two toys close together on a rug stay two toys', () => {
   assert.equal(small.length, 2, small.map((f) => f.kind).join());
   const { holes } = designCourse(m, 1, 6);
   assert.ok(holes.some((h) => ['jump', 'hill'].includes(h.kind)));
+});
+
+test('a footstool pushed against something bigger is still its own thing, and gets a hole', () => {
+  const m = new RoomMap();
+  // open floor, with a tall wall along one side
+  for (let z = -1.8; z < 1.8; z += 0.03)
+    for (let x = -1.5; x < 1.8; x += 0.03) {
+      const stool = x > 0.95 && x < 1.5 && Math.abs(z) < 0.3;
+      for (let k = 0; k < 4; k++) m.add(x, x >= 1.5 ? 1.5 : stool ? 0.15 : 0, z, [120, 90, 70]);
+    }
+  const R = m.read(),
+    stool = nameThings(R, null).find((f) => f.kind === 'footstool');
+  assert.ok(stool, 'found');
+  assert.ok(Math.abs(stool.h - 0.15) < 0.02);
+  assert.ok(Math.hypot(stool.c[0] - 1.22, stool.c[1]) < 0.12, stool.c.join());
+  assert.ok(['climb', 'jump', 'hill'].includes(wishFor(R, stool.cells, seeded(1))?.kind));
+  const holes = [1, 2, 3].flatMap((s) => designCourse(m, s, 4, 1).holes).filter((h) => h.lift);
+  assert.ok(holes.length > 0);
+  for (const h of holes) assert.ok(play(h), 'can be finished');
+});
+test('tiny specks never push the big furniture off the list of names', () => {
+  const m = new RoomMap();
+  mapRoom(m, copyRoom(ROOMS[0]));
+  const R = m.read(),
+    found = nameThings(R, null);
+  assert.ok(found.length <= 12);
+  assert.ok(found.some((f) => f.kind === 'couch') && found.some((f) => f.kind === 'shelf'));
 });

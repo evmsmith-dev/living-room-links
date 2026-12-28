@@ -109,6 +109,8 @@ function guess(cells, R) {
   else if (backed) kind = size > 0.75 ? 'couch' : 'chair';
   // a bed is level, and a big uneven patch is a pile of boxes or the like
   else if (size > 2.1 && h < 0.75) kind = q(0.85) - q(0.15) > 0.14 ? 'box' : 'bed';
+  // too low for a table
+  else if (h < 0.3 && size > 0.2 && size < 0.65) kind = 'footstool';
   else if (size > 0.26) kind = 'table';
   else if (h > 0.62) kind = 'table';
   else if (h > 0.3 && size > 0.09) kind = 'footstool';
@@ -205,7 +207,8 @@ export function nameThings(R, stairs) {
   const rank = (o) =>
     (o.wanted ? -5 : 0) +
     (o.sure ? 0 : 3) +
-    (o.kind === 'stairs' ? 0 : SMALL.includes(o.kind) ? 1 : 2) -
+    // specks are the first to go
+    (o.kind === 'stairs' ? 0 : area(o.cells) < 0.045 ? 3 : SMALL.includes(o.kind) ? 1 : 2) -
     Math.min(0.9, area(o.cells) / 6);
   return out.sort((a, b) => rank(a) - rank(b)).slice(0, 12);
 }
