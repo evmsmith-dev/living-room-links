@@ -28,7 +28,7 @@ const finishRound = async (page, from = 0) => {
     await expect(page.locator('#holeNo')).toHaveText(String(i + 1));
     for (let k = 0; k < 5; k++) {
       await tapIn(page);
-      await page.waitForFunction(() => window.lab.S.phase !== 'roll', null, { timeout: 30_000 });
+      await page.waitForFunction(() => window.lab.S.phase !== 'roll', null, { timeout: 90_000 });
       if (await page.evaluate(() => window.lab.S.phase === 'done')) break;
     }
     await page.locator('#next').click();
@@ -38,6 +38,7 @@ const finishRound = async (page, from = 0) => {
 };
 
 test('a practice round, putting with a finger', async ({ page }) => {
+  test.setTimeout(240_000); // a long putt takes a while without a graphics card
   await page.goto('/');
   await expect(page.locator('#ar')).toBeHidden();
   await page.getByRole('button', { name: 'Living room' }).click();
