@@ -1,7 +1,8 @@
 // Draws the course, the practice rooms and everything that grows out of the furniture.
 import * as THREE from './vendor/three.js';
 import { N, CELL, centre, at, sample } from './room-map.js';
-import { field, FINE, BALL } from './course.js';
+import { field, FINE, BALL, liftAt, steepAt } from './course.js';
+import { USES } from './found.js';
 import { onStairs, spotOn } from './stairs.js';
 import { ground, bump, slope, swing, doorShut, sliderAt, armAt } from './physics.js';
 
@@ -472,7 +473,7 @@ export function showHole(h, R) {
           uv[s].push((s === 2 ? p.x + p.z : p.x) / 0.55, (s === 2 || s === 3 ? along : p.z) / 0.55);
         }
     };
-    if (h.lift) {
+    if (h.lift && !h.humps) {
       // Ramps: one piece for each part, cut exactly where the slope changes
       for (let k = 1; k < h.lift.length; k++) {
         const [a, ha] = h.lift[k - 1],
@@ -591,7 +592,16 @@ export function showHole(h, R) {
           .setPosition(p.x + p.d[1] * w, y + LIFT + 0.003, p.z - p.d[0] * w);
         marks.push(g.applyMatrix4(m));
       };
-    for (let k = 1; k < h.lift.length; k++) {
+    // on a hill: a white line at the foot, arrows up the near side and a line along the top
+    for (const q of h.humps || []) {
+      const foot = q.s - q.flat - q.ramp,
+        on = (s, w, turn, c, sx, sz) => bar(s, w, liftAt(h.lift, s), Math.atan(steepAt(h.lift, s)), turn, c, sx, sz);
+      on(foot + 0.02, 0, 0, '#ffffff', 0.42, 0.024);
+      on(q.s, 0, 0, '#ffffff', 0.42, 0.024);
+      for (const f of [0.35, 0.6, 0.85])
+        for (const e of [-1, 1]) on(foot + q.ramp * f, e * 0.04, e * 0.8, '#ffd23f', 0.12, 0.024);
+    }
+    for (let k = 1; k < (h.humps ? 0 : h.lift.length); k++) {
       const [a, ha] = h.lift[k - 1],
         [b, hb] = h.lift[k];
       if (hb > ha) {
@@ -1274,12 +1284,12 @@ export function clearView(target, on) {
 // ---- AR helpers: the live map while scanning, and stand-ins that let real furniture hide the ball ----
 const dot = new THREE.InstancedMesh(
     new THREE.CircleGeometry(CELL * 0.36, 7).rotateX(-Math.PI / 2),
-    new THREE.MeshBasicMaterial({ color: '#7dff9a', transparent: true, opacity: 0.85 }),
+    new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.85 }),
     9000,
   ),
   post = new THREE.InstancedMesh(
     new THREE.CircleGeometry(CELL * 0.4, 4).rotateX(-Math.PI / 2),
-    new THREE.MeshBasicMaterial({ color: '#ffd23f', transparent: true, opacity: 0.8 }),
+    new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.85 }),
     9000,
   ),
   blocks = new THREE.InstancedMesh(
@@ -1319,7 +1329,11 @@ export const reticle = new THREE.Mesh(
 );
 reticle.visible = false;
 scene.add(reticle);
-export function showScan(map) {
+const FLOOR = new THREE.Color('#7dff9a'),
+  UNSURE = new THREE.Color('#ffffff'),
+  PAINT = USES.map((u) => u && new THREE.Color(u.c));
+// use says what each square could become. White squares haven't been worked out yet.
+export function showScan(map, use) {
   dot.visible = post.visible = !!map;
   // things the player tapped
   rings.forEach((m, i) => {
@@ -1332,12 +1346,18 @@ export function showScan(map) {
     b = 0;
   for (let i = 0; i < N * N; i++) {
     const [x, z] = centre(i);
-    if (map.isThing(i) && b < 9000) post.setMatrixAt(b++, M.makeTranslation(x, map.tall[i] + 0.01, z));
-    else if (map.isFloor(i) && a < 9000) dot.setMatrixAt(a++, M.makeTranslation(x, 0.006, z));
+    if (map.isThing(i) && b < 9000) {
+      post.setColorAt(b, (use?.[i] !== 5 && PAINT[use?.[i]]) || UNSURE);
+      post.setMatrixAt(b++, M.makeTranslation(x, map.tall[i] + 0.01, z));
+    } else if (map.isFloor(i) && a < 9000) {
+      dot.setColorAt(a, use?.[i] === 5 ? PAINT[5] : FLOOR);
+      dot.setMatrixAt(a++, M.makeTranslation(x, 0.006, z));
+    }
   }
   dot.count = a;
   post.count = b;
   dot.instanceMatrix.needsUpdate = post.instanceMatrix.needsUpdate = true;
+  for (const m of [dot, post]) if (m.instanceColor) m.instanceColor.needsUpdate = true;
 }
 const heights = new Float32Array(N * N); // what the stand-ins cover
 let hidden = 0;

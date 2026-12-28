@@ -2,7 +2,7 @@
 import { RoomMap, at as cellAt } from './room-map.js';
 import { field, surfaceAt } from './course.js';
 import * as builder from './builder.js';
-import { NAMES, thingAt } from './found.js';
+import { NAMES, USES, CHOICES, FLOORS, GONE, BARE, thingAt } from './found.js';
 import { pack } from './report.js';
 import { ROOMS, copyRoom, mapRoom } from './rooms.js';
 import { newBall, putt, roll, rollAll, rattle, wake, rescue } from './physics.js';
@@ -528,6 +528,8 @@ const PART = {
   leap: 'Too soft, and it rolls back down.',
   climb: 'Too soft, and it rolls back down.',
   island: ' ',
+  hill: ' ',
+  double: ' ',
   gauntlet: 'The cup is hiding behind them.',
   fan: 'A fan blows across the middle, so aim into the breeze.',
   boost: 'Yellow arrows speed the ball up.',
@@ -651,6 +653,8 @@ $('ar').onclick = async () => {
   }
   map.clear();
   label([]);
+  S.use = null;
+  key();
   S.seen = [];
   S.stairs = false;
   S.lookedAt = S.hintTill = 0;
@@ -712,15 +716,19 @@ function label(found) {
   found.forEach((f, i) => {
     // reuse the buttons, so one never vanishes under a finger
     const b = labels.children[i] || labels.appendChild(document.createElement('button'));
-    b.textContent = NAMES[f.kind];
+    const small = document.createElement('small');
+    small.textContent = USES[f.use]?.say || '';
+    b.replaceChildren(NAMES[f.kind], ...(small.textContent ? [small] : []));
     b.className = f.sure ? 'sure' : '';
     b.ariaLabel = `${NAMES[f.kind]}. Change this`;
     b.onclick = () => ask(f);
   });
 }
 // Each look is a fresh guess, so keep the name a thing has had most often, and wait until it's been seen twice
-function settle(now) {
-  S.seen = now.map((f) => {
+function settle({ found, use }) {
+  S.use = use;
+  key();
+  S.seen = found.map((f) => {
     const old = S.seen.find(
         (o) => (o.kind === 'rug') === (f.kind === 'rug') && Math.hypot(o.c[0] - f.c[0], o.c[1] - f.c[1]) < 0.35,
       ),
@@ -734,6 +742,19 @@ function settle(now) {
   const stairs = S.found.some((f) => f.kind === 'stairs' && !f.unseen);
   if (stairs && !S.stairs) sound.blip(12);
   S.stairs = stairs;
+}
+// Explains the colors of the dots, but only the ones on show
+function key() {
+  const seen = new Set(S.use);
+  $('key').replaceChildren(
+    ...[{ key: 'Clear floor', c: '#7dff9a' }, ...USES.filter((u, i) => u && seen.has(i))].map((u) => {
+      const li = document.createElement('li'),
+        i = document.createElement('i');
+      i.style.setProperty('--c', u.c);
+      li.append(i, u.key);
+      return li;
+    }),
+  );
 }
 const spot = new THREE.Vector3();
 function placeLabels() {
@@ -755,8 +776,8 @@ function placeLabels() {
         x > 30 &&
         x < innerWidth - 30 &&
         y > 190 &&
-        y < innerHeight - 270 &&
-        !taken.some(([a, d]) => Math.abs(a - x) < 96 && Math.abs(d - y) < 46);
+        y < innerHeight - 330 &&
+        !taken.some(([a, d]) => Math.abs(a - x) < 150 && Math.abs(d - y) < 60);
     b.style.visibility = fits ? '' : 'hidden';
     if (!fits) return;
     taken.push([x, y]);
@@ -766,21 +787,26 @@ function placeLabels() {
 let asking = null;
 function ask(f) {
   asking = f;
-  const flat = f.kind === 'rug' || f.kind === 'floor',
-    kinds = flat
-      ? ['rug', 'floor']
-      : ['stairs', 'couch', 'chair', 'table', 'bed', 'footstool', 'box', 'book', 'toy', 'nothing'];
+  const flat = f.kind === 'rug' || BARE.includes(f.kind);
   $('whatTitle').textContent = flat ? 'What’s on the floor here?' : 'What is this?';
   $('kinds').replaceChildren(
-    ...kinds.map((k) => {
-      const b = document.createElement('button');
-      b.textContent = k === 'nothing' ? 'Nothing’s there. Leave it out' : NAMES[k];
-      b.className = k === 'nothing' ? 'wide' : '';
-      b.ariaPressed = k === f.kind;
-      b.onclick = () => rename(k, flat);
-      return b;
+    ...(flat ? FLOORS : CHOICES).flatMap(([title, kinds]) => {
+      const h = document.createElement('h3');
+      h.textContent = title;
+      return [
+        h,
+        ...kinds.map((k) => {
+          const b = document.createElement('button');
+          b.textContent = k === 'nothing' ? 'Nothing there' : NAMES[k];
+          b.className = b.textContent.length > 10 ? 'wide' : '';
+          b.ariaPressed = k === f.kind;
+          b.onclick = () => rename(k, flat);
+          return b;
+        }),
+      ];
     }),
   );
+  $('what').scrollTop = 0;
   $('what').hidden = false;
   $('whatTitle').focus({ preventScroll: true });
 }
@@ -793,18 +819,18 @@ function rename(kind, flat) {
     (q) => (q.flat !== flat || !q.cells.some((i) => mine.has(i))) && !(kind === 'stairs' && q.kind === 'stairs'),
   );
   map.fixes.push({ x: f.c[0], z: f.c[1], kind, cells: f.cells, flat });
-  if (kind === 'nothing') map.marks = map.marks.filter((m) => !mine.has(cellAt(...m)));
-  label(S.found.map((q) => (q === f ? { ...q, kind, sure: true, unseen: kind === 'stairs' } : q)));
+  if (GONE.includes(kind)) map.marks = map.marks.filter((m) => !mine.has(cellAt(...m)));
+  label(S.found.map((q) => (q === f ? { ...q, kind, sure: true, use: 0, unseen: kind === 'stairs' } : q)));
   S.lookedAt = 0;
   sound.blip(9);
   hint(
     kind === 'stairs'
       ? 'Thanks. Now look slowly over the bottom three steps, so I can measure them.'
-      : kind === 'nothing'
+      : GONE.includes(kind)
         ? 'OK, I’ll leave that out.'
         : flat
           ? 'Thanks, got it.'
-          : `Thanks, that’s a ${NAMES[kind].toLowerCase()}.`,
+          : `Thanks. I’ll call it “${NAMES[kind]}”.`,
   );
 }
 $('whatBack').onclick = () => ($('what').hidden = true);
@@ -911,7 +937,7 @@ function scanning(t) {
   W.reticle.visible = false;
   if (t - lastTick < 0.3) return;
   lastTick = t;
-  W.showScan(map);
+  W.showScan(map, S.use);
   // Name what's been seen, so the player knows what worked and can correct the rest
   if (t - S.lookedAt > 2 && $('what').hidden) {
     S.lookedAt = t;
@@ -930,7 +956,7 @@ function scanning(t) {
     k < 1
       ? S.stairs
         ? 'Found your stairs! Now show me more clear floor, until the bar is full.'
-        : 'Look slowly over the floor and along the furniture. Green dots are clear floor. Yellow dots are things to use. Tap a name if it’s wrong.'
+        : 'Look slowly over the floor and along the furniture. The colors show what each part could become.'
       : S.stairs
         ? 'Found your stairs! They’ll be one of your holes. Tap a name if it’s wrong, or build it now.'
         : S.eyes.depth
@@ -1043,7 +1069,7 @@ function markAt(x, y) {
     }
     sound.blip(old >= 0 ? 2 : 9);
     sound.buzz(15);
-    W.showScan(map);
+    W.showScan(map, S.use);
     S.lookedAt = 0;
     hint(old >= 0 ? 'OK, I’ll leave that one out.' : 'Got it. I’ll build that into the course.');
     return;

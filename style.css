@@ -533,13 +533,56 @@ h3 {
   background: var(--chalk);
   color: var(--cobalt);
 }
+#names small {
+  display: block;
+  font-size: 13px;
+  font-weight: 400;
+}
+#key {
+  flex: 1 0 100%;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+#key li {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 11px 4px 8px;
+  border-radius: 14px;
+  background: #fdfdf8f2;
+  font-size: 15px;
+}
+#key i {
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  background: var(--c);
+  box-shadow: 0 0 0 1px #141d3d55;
+}
+#kinds h3 {
+  grid-column: 1 / -1;
+  margin: 6px 0 0;
+  font:
+    700 16px/1.3 Karla,
+    sans-serif;
+}
 #kinds {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 8px;
 }
+#kinds .wide {
+  grid-column: span 2;
+}
 #kinds button {
-  padding: 12px 4px;
+  min-height: 44px;
+  padding: 8px 2px;
+  font-size: 15.5px;
   background: #dfe5f7;
   color: var(--ink);
   box-shadow: none;
@@ -547,9 +590,6 @@ h3 {
 #kinds button[aria-pressed='true'] {
   background: var(--cobalt);
   color: var(--chalk);
-}
-#kinds .wide {
-  grid-column: 1 / -1;
 }
 #faults {
   display: grid;

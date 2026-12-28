@@ -272,9 +272,14 @@ function step(h, b, t) {
         l = Math.hypot(...g) || 1,
         rise = steep * ((b.vx * g[0] + b.vz * g[1]) / l);
       // Over the top of a ramp, the ball keeps the upward speed the ramp gave it
-      if (b.rise > 0.15 && rise < b.rise - 0.15) {
+      const l2 = 0.05,
+        // on a hill, that's when the ground curves away faster than a ball can fall
+        off = h.humps
+          ? v * v * ((steepAt(h.lift, s + l2) - steepAt(h.lift, s - l2)) / (2 * l2)) < -9.8 && rise > -0.2
+          : b.rise > 0.15 && rise < b.rise - 0.15;
+      if (off) {
         b.air = true;
-        b.vy = b.rise;
+        b.vy = h.humps ? rise : b.rise;
         b.y += b.vy * STEP;
         b.rise = 0;
         b.x += b.vx * STEP;

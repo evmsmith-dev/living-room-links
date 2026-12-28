@@ -4,23 +4,24 @@ Augmented reality mini golf that turns any room into a course. It maps your floo
 
 ## How the room shapes the course
 
-| In your room                                            | On the course                                                  |
-| ------------------------------------------------------- | -------------------------------------------------------------- |
-| The longest clear floor                                 | A long straight with a windmill                                |
-| A gap between two things                                | A gate in the gap                                              |
-| Something to go around                                  | A course that bends around it                                  |
-| A coffee table or other low top                         | A tee on top, with a drop to the floor                         |
-| A book or stack of books                                | A low ramp and a jump                                          |
-| A box or footstool                                      | A bigger jump, or an island to play around                     |
-| A couch or low table                                    | A ramp up to a cup on top                                      |
-| A staircase                                             | A tee a few steps up, so the ball tumbles down to the floor    |
-| Two or more loose things, such as toys, books and boxes | An obstacle course that threads between them, as the last hole |
-| A rug                                                   | A different surface where the rug is                           |
-| The side of a sofa or wall                              | A run beside it, guarded by a robot vacuum                     |
-| Something tall                                          | A cup at its foot, with a fan blowing across the course        |
-| The most boxed-in corner                                | A tucked-away cup guarded by a spinning arm                    |
-| The longest walk                                        | A long hole with speed arrows                                  |
-| Turning the lights off                                  | Everything glows, and fireflies show the way to the cup        |
+| In your room                                            | On the course                                                                   |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| The longest clear floor                                 | A long straight with a windmill                                                 |
+| A gap between two things                                | A gate in the gap                                                               |
+| Something to go around                                  | A course that bends around it                                                   |
+| A coffee table or other low top                         | A tee on top, with a drop to the floor                                          |
+| A book or stack of books                                | A low ramp and a jump                                                           |
+| A box or footstool                                      | A bigger jump, or an island to play around                                      |
+| A low thing, up to about 20 cm                          | A smooth hill, up one side and down the other. Two in a line make a double hill |
+| A couch or low table                                    | A ramp up to a cup on top                                                       |
+| A staircase                                             | A tee a few steps up, so the ball tumbles down to the floor                     |
+| Two or more loose things, such as toys, books and boxes | An obstacle course that threads between them, as the last hole                  |
+| A rug                                                   | A different surface where the rug is                                            |
+| The side of a sofa or wall                              | A run beside it, guarded by a robot vacuum                                      |
+| Something tall                                          | A cup at its foot, with a fan blowing across the course                         |
+| The most boxed-in corner                                | A tucked-away cup guarded by a spinning arm                                     |
+| The longest walk                                        | A long hole with speed arrows                                                   |
+| Turning the lights off                                  | Everything glows, and fireflies show the way to the cup                         |
 
 Colours nearby pick the surface. Brown makes slow sand, red makes fast lava, blue makes a river that flows to the cup, green makes a bumpy meadow, dark makes space where the cup pulls the ball in, and pale makes slippery ice.
 
@@ -39,7 +40,8 @@ Rolling, drops and steps follow real gravity and friction. Hitting a rail costs 
 ## Play
 
 - **Your own room:** open the site in Chrome on an Android phone that supports AR. Phones with depth sensing map the room best. Others still work, but may miss furniture and can’t see stairs. For stairs, stay on the floor and look slowly from the bottom step to well above your waist. The game checks that they keep climbing, so it doesn't mistake a couch for stairs. A flight of only a few steps won't count by itself, but it can if you name it.
-- **Names:** while you scan, the game names what it sees, such as Couch or Stairs. Tap a name to change it, or to say nothing's there. The names are guesses from size and shape.
+- **Names:** while you scan, the game names what it sees, such as Couch or Stairs. Tap a name to change it, or to say nothing's there. The names are guesses from size and shape. You can choose from 22 names. Plants, lamps, TVs, baskets and walls are only ever gone around, cushions and pet beds become hills, and a person or pet is left out.
+- **Colors:** the dots show what each part of the room could become: green for clear floor, yellow for a ramp or hill, orange for a climb or drop, purple for something to go around, pink for stairs and light blue for a rug. White hasn't been worked out yet.
 - **Practice rooms:** any device. Drag the furniture and the course changes around it.
 
 Choose **Easy**, **Normal** or **Tricky** on the start screen. Easy has wider lanes, bigger cups and less in the way. Tricky has narrower lanes, more hidden cups and extra walls.

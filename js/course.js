@@ -2,7 +2,7 @@
 import { CELL, N, HALF, THEMES, at, centre, sample, signed, groups } from './room-map.js';
 import { findObjects } from './objects.js';
 import { onStairs, spotOn } from './stairs.js';
-import { nameThings, stairsIn } from './found.js';
+import { nameThings, stairsIn, spread as around, NAMES as CALLED, SOLID, GONE, BARE } from './found.js';
 
 export const FINE = 0.035,
   CUP = 0.06,
@@ -213,12 +213,20 @@ const SCORE = {
 };
 
 // Low, flat tops, such as a coffee table, become a raised tee
+// Squares the player said are a plant, a lamp or the like, which nothing should be built on
+const solid = (R) => {
+  const m = new Uint8Array(N * N);
+  for (const f of R.map.fixes) if (SOLID.includes(f.kind)) for (const i of around(f.cells, 2)) m[i] = 1;
+  return m;
+};
 function decks(R) {
-  const flat = new Uint8Array(N * N);
+  const flat = new Uint8Array(N * N),
+    no = solid(R);
   for (let i = N; i < N * N - N; i++) {
     const h = R.tall[i];
     if (
       R.thing[i] &&
+      !no[i] &&
       h > 0.18 &&
       h < 0.8 &&
       [i - 1, i + 1, i - N, i + N].every((j) => !R.thing[j] || Math.abs(R.tall[j] - h) < 0.05)
@@ -243,8 +251,9 @@ function decks(R) {
 }
 // A couch seat the sensor has blurred into a slope: still a big enough area at seat height to land on
 function seats(R) {
-  const band = new Uint8Array(N * N);
-  for (let i = 0; i < N * N; i++) if (R.thing[i] && R.tall[i] > 0.34 && R.tall[i] < 0.62) band[i] = 1;
+  const band = new Uint8Array(N * N),
+    no = solid(R);
+  for (let i = 0; i < N * N; i++) if (R.thing[i] && !no[i] && R.tall[i] > 0.34 && R.tall[i] < 0.62) band[i] = 1;
   return groups(band)
     .list.filter((c) => c.length * CELL * CELL > 0.28)
     .map((cells) => {
@@ -303,11 +312,12 @@ function dropHoles(R, rand) {
 function strip(R, a, b, half, except) {
   const n = Math.ceil(gap(a, b) / 0.05),
     l = gap(a, b) || 1,
-    s = [-(b[1] - a[1]) / l, (b[0] - a[0]) / l];
+    s = [-(b[1] - a[1]) / l, (b[0] - a[0]) / l],
+    skip = [].concat(except);
   for (let i = 0; i <= n; i++)
     for (const w of [-half, -half / 2, 0, half / 2, half]) {
       const j = at(a[0] + ((b[0] - a[0]) * i) / n + s[0] * w, a[1] + ((b[1] - a[1]) * i) / n + s[1] * w);
-      if (j < 0 || (!R.free[j] && R.things.id[j] !== except)) return false;
+      if (j < 0 || (!R.free[j] && !skip.includes(R.things.id[j]))) return false;
     }
   return true;
 }
@@ -322,7 +332,7 @@ function jumpHoles(R, things) {
   const out = [];
   for (const o of things) {
     const kind = JUMPS.find(([, h]) => o.h <= h);
-    if (!kind || out.some((q) => q.feature === kind[0])) continue;
+    if (!kind || o.soft || o.solid || out.some((q) => q.feature === kind[0])) continue;
     const top = Math.max(0.045, o.h) + 0.015;
     let best = null;
     for (const d of TURNS)
@@ -386,6 +396,98 @@ function islandHole(R, things) {
   );
 }
 // A couch or table: a ramp shoots the ball up to a cup on top
+// Low things can also become smooth hills: up one side and down the other
+const HILL = 0.2;
+export function hillHoles(R, things) {
+  const low = things.filter((o) => !o.solid && o.h <= (o.soft ? 0.28 : HILL)),
+    out = [],
+    hump = (o, s) => {
+      const top = Math.max(0.045, o.h) + 0.015;
+      return { s, top, flat: o.size, ramp: Math.max(0.3, top * 2.7) };
+    },
+    // Tries to fit a lane from a to b along d, with things in line at the distances given
+    lane = (o, d, items, kind) => {
+      const go = (t) => [o.c[0] + d[0] * t, o.c[1] + d[1] * t],
+        humps = items.map((q) => hump(q.o, q.t)),
+        foot = humps[0].s - humps[0].flat - humps[0].ramp,
+        end = humps.at(-1).s + humps.at(-1).flat + humps.at(-1).ramp,
+        ids = items.map((q) => q.o.id);
+      let best = null;
+      for (const run of [0.7, 0.5, 0.3])
+        for (const past of [1.1, 0.8, 0.55]) {
+          const a = foot - run,
+            b = end + past;
+          if (best && b - a <= best.b - best.a) continue;
+          if (strip(R, go(a - 0.12), go(b + 0.12), 0.24, ids)) best = { a, b };
+        }
+      if (!best) return;
+      const len = best.b - best.a,
+        at0 = humps.map((q) => ({ ...q, s: q.s - best.a })),
+        lift = [];
+      for (let s = 0; s < len + 0.04; s += 0.04) lift.push([s, Math.max(...at0.map((q) => hillAt(q, s)))]);
+      out.push({
+        ...describe(R, spread([go(best.a), go(best.b)])),
+        kind: 'hill',
+        feature: kind,
+        thing: o,
+        things: items.map((q) => q.o),
+        main: o.id,
+        carve: [go(best.a), go(best.b), 0.25],
+        lift,
+        humps: at0,
+        worth:
+          (kind === 'double' ? 4 : 0) +
+          items.reduce((n, q) => n + (q.o.soft ? 3 : 0) + (q.o.marked ? 2 : 0), 0) +
+          len / 2,
+      });
+    };
+  for (const o of low) {
+    for (const p of low) {
+      const l = gap(o.c, p.c);
+      if (p === o || l < 0.6 || l > 1.7) continue;
+      lane(
+        o,
+        [(p.c[0] - o.c[0]) / l, (p.c[1] - o.c[1]) / l],
+        [
+          { o, t: 0 },
+          { o: p, t: l },
+        ],
+        'double',
+      );
+    }
+    for (const d of TURNS) lane(o, d, [{ o, t: 0 }], 'hill');
+  }
+  return out.sort((a, b) => b.worth - a.worth);
+}
+const hillAt = (q, s) => {
+  const e = Math.abs(s - q.s) - q.flat;
+  return e <= 0 ? q.top : e >= q.ramp ? 0 : q.top * (0.5 + 0.5 * Math.cos((Math.PI * e) / q.ramp));
+};
+// What each square of the room could become, as a place in USES. Also marks the named things.
+export function usesOf(R, found, stairs) {
+  const use = new Uint8Array(N * N),
+    tops = new Uint8Array(N * N);
+  for (let i = 0; i < N * N; i++) use[i] = R.thing[i] ? 3 : R.free[i] && R.patch[i] < 6 ? 5 : 0;
+  for (const o of findObjects(R))
+    if (o.h <= JUMPS.at(-1)[1] && !o.solid) for (const i of R.things.list[o.id]) use[i] = 1;
+  for (const d of [...decks(R), ...seats(R)]) for (let i = 0; i < N * N; i++) if (d.inside[i] > 0) tops[i] = 1;
+  for (const f of found) {
+    const share = (test) => f.cells.filter(test).length / f.cells.length;
+    f.use = GONE.includes(f.kind) || BARE.includes(f.kind) ? 0 : f.kind === 'rug' ? 5 : f.kind === 'stairs' ? 4 : 3;
+    if (f.use === 3 && !SOLID.includes(f.kind)) {
+      if (share((i) => use[i] === 1) > 0.5) f.use = 1;
+      else if (share((i) => tops[i]) > 0.25) f.use = 2;
+    }
+    if (f.use && f.use !== 5) for (const i of f.cells) use[i] = f.use;
+  }
+  if (stairs)
+    for (let i = 0; i < N * N; i++) {
+      if (!R.thing[i]) continue;
+      const [t, side] = onStairs(stairs, ...centre(i));
+      if (t > -0.1 && t < stairs.steps * stairs.run && Math.abs(side) < stairs.half + 0.06) use[i] = 4;
+    }
+  return use;
+}
 function climbHole(R, rand, avoid) {
   let best = null;
   const flat = decks(R).filter((d) => d.h <= 0.62);
@@ -492,6 +594,7 @@ const ORDER = [
   'jump',
   'stairs',
   'climb',
+  'hill',
   'around',
   'island',
   'jump',
@@ -509,7 +612,21 @@ const ORDER = [
 // Easy keeps to wide lanes with little in the way. Tricky looks for the hardest way through.
 const LEVELS = [
   {
-    order: ['rug', 'stairs', 'jump', 'around', 'drop', 'open', 'edge', 'jump', 'tour', 'corner', 'climb', 'island'],
+    order: [
+      'rug',
+      'stairs',
+      'hill',
+      'around',
+      'drop',
+      'jump',
+      'open',
+      'edge',
+      'jump',
+      'tour',
+      'corner',
+      'climb',
+      'island',
+    ],
     // simple and calm have nothing in the way at all
     feature: { around: 'boost', open: 'simple', edge: 'calm', tour: 'fan', corner: 'windmill' },
     fill: ['boost', 'gate', 'mushrooms', 'windmill', 'twins', 'chicane', 'fan', 'vacuum', 'spinner'],
@@ -606,16 +723,28 @@ export function designCourse(map, seed = 1, want = 6, level = 1, say = () => {})
     stairs = stairHole(R, rand),
     objects = R.objects,
     jumps = jumpHoles(R, objects),
+    hills = hillHoles(R, objects),
+    kept = hills[0]?.things || [],
+    // with just one thing to share, some courses jump it and others roll over it
+    only =
+      kept.length > 0 && !jumps.some((j) => !kept.includes(j.thing)) && (hills[0].feature === 'double' || rand() < 0.5),
+    // a thing makes one hole only, a jump or a hill
+    spent = (o) => picked.some((p) => p.things?.includes(o) || (p.kind === 'jump' && p.thing === o)),
     climb = climbHole(R, rand, drops.length === 1 ? drops[0].main : -1),
     drop = drops.find((q) => q.main !== climb?.main) || drops[0],
     // an island works best with something no ramp is using
-    spare = objects.filter((o) => !jumps.some((j) => j.thing === o)),
+    spare = objects.filter((o) => !jumps.some((j) => j.thing === o) && !hills[0]?.things.includes(o)),
     island = islandHole(R, spare) || islandHole(R, objects);
   for (const kind of L.order) {
     if (picked.length >= want) break;
     if (kind === 'drop') drop && picked.push({ ...drop, feature: 'drop' });
-    else if (kind === 'jump') jumps.length && picked.push(jumps.shift());
-    else if (kind === 'climb') climb && picked.push(climb);
+    else if (kind === 'jump' || kind === 'hill') {
+      const list = (kind === 'jump' ? jumps : hills).filter((q) => !(q.things || [q.thing]).some(spent)),
+        // Hills need more room, so fewer things suit them. A jump leaves those alone when it can.
+        next =
+          (kind === 'jump' && list.find((q) => !kept.includes(q.thing))) || (kind === 'hill' || !only ? list[0] : null);
+      if (next) picked.push(next);
+    } else if (kind === 'climb') climb && picked.push(climb);
     else if (kind === 'island') island && picked.push(island);
     else if (kind === 'stairs') stairs && picked.push({ ...stairs, feature: 'stairs' });
     else take(kind);
@@ -658,7 +787,7 @@ function nameOf(R, c, cells) {
   let best = null,
     most = i >= 0 ? 0 : (cells?.length || 0) * 0.35;
   for (const f of R.found || []) {
-    if (['rug', 'furniture', 'nothing', 'floor', 'stairs'].includes(f.kind)) continue;
+    if (['rug', 'furniture', 'stairs', ...GONE, ...BARE].includes(f.kind)) continue;
     const n = i >= 0 ? (f.cells.includes(i) ? 1 : 0) : f.cells.filter((k) => mine.has(k)).length;
     if (n > most) [best, most] = [f.kind, n];
   }
@@ -793,6 +922,7 @@ export function buildHole(R, c, used, rand, L = LEVELS[1]) {
     deckH: deck ? deck.h : 0,
     stairs,
     lift: c.lift || null,
+    humps: c.humps || null, // smooth hills, which have no edges to cut or fly off
     land: landOn(R),
     cupR: L.cup,
     tee: path[0],
@@ -865,7 +995,7 @@ export function buildHole(R, c, used, rand, L = LEVELS[1]) {
     const high = Math.max(...c.lift.map((q) => q[1]));
     // enough to reach the top with speed to spare, whatever the surface
     const slow = [1.15, 0.36, 0.5, 0.55, 0.5, 0.2][theme],
-      crest = c.lift.find((q) => q[1] === high)[0];
+      crest = c.humps ? c.humps.at(-1).s : c.lift.find((q) => q[1] === high)[0];
     hole.power = Math.max(3.1, Math.sqrt(14 * high + 2.6 * slow * crest) + 1.5);
   }
   if (feature === 'windmill') door('windmill', 0.56, 0.1, 2.8);
@@ -917,7 +1047,11 @@ export function buildHole(R, c, used, rand, L = LEVELS[1]) {
   if (c.thing) tall = c.thing.h;
   const cm = (m) => `${Math.round((m * 100) / 5) * 5} cm`,
     known = nameOf(R, c, thing),
-    size = known ? tone + known : tall ? `${tone}thing about ${cm(tall)} tall` : 'furniture',
+    size = known
+      ? tone + (known === 'tv' ? 'TV' : CALLED[known].toLowerCase())
+      : tall
+        ? `${tone}thing about ${cm(tall)} tall`
+        : 'furniture',
     count = {};
   for (const p of path) {
     const t = R.patch[at(...p)];
@@ -945,6 +1079,10 @@ export function buildHole(R, c, used, rand, L = LEVELS[1]) {
         ? `${known ? `The ${size}` : 'Something low on the floor'} became a ramp. Putt hard and fly off the end.`
         : `The ${size} became a ramp. Putt hard and fly off the end.`,
     ],
+    hill:
+      feature === 'double'
+        ? ['The Double Hill', 'Two things in a row became two humps. A weak putt gets stuck in the dip between them.']
+        : ['The Hill', `The ${size} became a hill. Too soft and the ball rolls back. Too hard and it takes off.`],
     climb: ['The Climb', `Shoot the ball up the ramp to the top of the ${size}. The cup is up there.`],
     island: ['The Island', `The ${size} is standing right in the way. Go around it, or bounce off it.`],
     gauntlet: [
@@ -966,7 +1104,9 @@ export function buildHole(R, c, used, rand, L = LEVELS[1]) {
     2 +
       (total > 2.4 ? 1 : 0) +
       (c.bend > 1.4 || c.loose > 1 || c.hidden ? 1 : 0) +
-      (['gate', 'drop', 'stairs', 'climb', 'jump', 'leap', 'twins', 'chicane'].includes(feature) ? 1 : 0),
+      (['gate', 'drop', 'stairs', 'climb', 'jump', 'leap', 'twins', 'chicane', 'hill', 'double'].includes(feature)
+        ? 1
+        : 0),
   );
   return hole;
 }

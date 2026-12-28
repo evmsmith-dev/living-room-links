@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { RoomMap, themeOf, THEMES, sample, at } from '../js/room-map.js';
-import { designCourse, field, seeded, BALL } from '../js/course.js';
+import { designCourse, usesOf, field, seeded, BALL } from '../js/course.js';
 import { nameThings, stairsIn } from '../js/found.js';
 import { pack, unpack } from '../js/report.js';
 import { ROOMS, copyRoom, mapRoom } from '../js/rooms.js';
@@ -69,7 +69,7 @@ for (const room of ROOMS)
     for (const h of holes) {
       for (const [x, z] of h.kind === 'island' ? [] : h.path) {
         assert.ok(field(h, h.d, x, z) > BALL, `${h.name} is wide enough to roll along`);
-        if (!['drop', 'stairs', 'jump', 'climb', 'island'].includes(h.kind))
+        if (!['drop', 'stairs', 'jump', 'climb', 'island', 'hill'].includes(h.kind))
           assert.ok(sample(R.clear, x, z) > 0, `${h.name} stays off the furniture`);
       }
       const n = play(h);
@@ -226,20 +226,20 @@ test('moving furniture changes the course', () => {
     holes.map((h) => h.path),
   );
   for (const h of holes)
-    if (!['drop', 'stairs', 'jump', 'climb', 'island'].includes(h.kind))
+    if (!['drop', 'stairs', 'jump', 'climb', 'island', 'hill'].includes(h.kind))
       for (const p of h.path) assert.ok(!map.isThing(at(...p)), 'nothing goes through the moved table');
 });
 test('books, boxes and couches become part of the holes', () => {
   const kinds = (i) => course(copyRoom(ROOMS[i]), 1, 9).holes;
   const living = kinds(0);
   console.log('  living room:', living.map((h) => h.feature).join());
-  for (const f of ['hop', 'climb'])
+  for (const f of ['jump', 'climb', 'hill'])
     assert.ok(
-      living.some((h) => h.feature === f),
+      living.some((h) => h.kind === f),
       f,
     );
   assert.ok(kinds(1).some((h) => ['jump', 'island'].includes(h.feature)));
-  const jump = living.find((h) => h.feature === 'hop'),
+  const jump = living.find((h) => h.kind === 'jump'),
     d = [jump.path[1][0] - jump.path[0][0], jump.path[1][1] - jump.path[0][1]],
     l = Math.hypot(...d);
   // a soft putt rolls back, a firm one flies
@@ -274,11 +274,16 @@ test('only a flying ball can leave the course', () => {
           a = r() * 6.3;
         let t = r() * 9;
         putt(b, Math.cos(a), Math.sin(a), 0.4 + r() * 0.6);
-        while (b.moving) roll(h, b, 1 / 60, (t += 1 / 60));
-        if (b.out) h.lift || h.plat || h.stairs ? flown++ : flat++;
+        let air = 0;
+        while (b.moving) {
+          roll(h, b, 1 / 60, (t += 1 / 60));
+          if (b.air) air++;
+        }
+        if (air > 6) flown++;
+        if (b.out && !(h.lift || h.plat || h.stairs)) flat++;
         else assert.ok(b.in || field(h, h.d, b.x, b.z) > 0, `${h.name} left the ball in limbo`);
       }
-  console.log(`  ${flown} wild putts flew off ramps and drops, ${flat} left flat holes`);
+  console.log(`  ${flown} wild putts flew, ${flat} left flat holes`);
   assert.equal(flat, 0);
   assert.ok(flown > 0);
 });
@@ -380,7 +385,7 @@ const fix = (m, f, kind) => m.fixes.push({ x: f.c[0], z: f.c[1], kind, cells: f.
 test('things in the room get the right names', () => {
   const kinds = ROOMS.map((r) => namesIn(scan(r)).map((f) => f.kind));
   assert.ok(
-    ['couch', 'table', 'chair', 'book', 'rug'].every((k) => kinds[0].includes(k)),
+    ['couch', 'table', 'shelf', 'book', 'rug'].every((k) => kinds[0].includes(k)),
     kinds[0].join(),
   );
   assert.ok(kinds[3].includes('stairs'), kinds[3].join());
@@ -536,4 +541,78 @@ test('balls hit each other in a party', () => {
     }
   console.log(`  ${hits} balls bumped in 72 putts among five others`);
   assert.ok(hits > 5);
+});
+
+test('low things become hills: up one side and down the other', () => {
+  const h = course(copyRoom(ROOMS[1]), 1, 6).holes.find((q) => q.kind === 'hill'),
+    d = [h.path[1][0] - h.path[0][0], h.path[1][1] - h.path[0][1]],
+    l = Math.hypot(...d),
+    top = Math.max(...h.lift.map((q) => q[1])),
+    past = h.humps.at(-1).s + h.humps.at(-1).flat;
+  assert.equal(h.lift[0][1], 0);
+  assert.equal(h.lift.at(-1)[1], 0);
+  for (const o of h.humps) assert.ok(o.top > 0.04 && (o.top * Math.PI) / o.ramp / 2 < 0.7, 'not too steep');
+  const go = (v) => {
+    const b = Object.assign(newBall(h), { vx: (d[0] / l) * v, vz: (d[1] / l) * v, moving: true });
+    let high = 0,
+      air = 0,
+      far = 0;
+    while (b.moving) {
+      roll(h, b, 1 / 240, 0);
+      high = Math.max(high, b.y);
+      far = Math.max(far, field(h, h.s, b.x, b.z));
+      if (b.air) air++;
+    }
+    return { high, air, far, b };
+  };
+  const soft = go(0.5),
+    speeds = [0.8, 1, 1.2, 1.4, 1.6, 1.8, 2, 2.3, 2.6, 3, 3.5].map(go),
+    over = speeds.find((q) => q.far > past);
+  assert.ok(soft.far < past && soft.b.y < top * 0.6, 'a soft putt rolls back');
+  assert.ok(over && over.high < top + 0.03, 'a good one goes over and stays down');
+  assert.ok(speeds.at(-1).air > over.air && speeds.at(-1).air > 10, `a hard one takes off: ${speeds.at(-1).air}`);
+});
+// A bare floor with things on it: [x, z, half width, height]
+const bare = (things) => {
+  const m = new RoomMap(),
+    r = seeded(3);
+  for (let n = 0; n < 90000; n++) {
+    const x = (r() - 0.5) * 5.4,
+      z = (r() - 0.5) * 3,
+      o = things.find((q) => Math.abs(x - q[0]) < q[2] && Math.abs(z - q[1]) < q[2]);
+    m.add(x, (o ? o[3] : 0) + (r() - 0.5) * 0.01, z, null, 0.01);
+  }
+  return m;
+};
+test('two things in line make a double hill, and names decide what gets built on', () => {
+  const m = bare([
+      [-0.6, 0, 0.13, 0.12],
+      [0.6, 0, 0.13, 0.12],
+    ]),
+    twice = designCourse(m, 1, 6).holes.find((h) => h.feature === 'double');
+  assert.ok(twice && twice.humps.length === 2);
+  assert.ok(play(twice), 'can be finished');
+  const seen = () => {
+    const R = m.read(),
+      stairs = stairsIn(R),
+      found = nameThings(R, stairs);
+    return { found, use: usesOf(R, found, stairs) };
+  };
+  const a = seen();
+  assert.equal(a.found.length, 2);
+  assert.ok(a.found.every((f) => f.use === 1));
+  assert.equal(a.use[at(-0.6, 0)], 1);
+  assert.equal(a.use[at(0, 0.8)], 0);
+  // a plant is only ever gone around, and a pet isn't there at all
+  fix(m, a.found[0], 'plant');
+  const b = seen();
+  assert.equal(b.found.find((f) => f.kind === 'plant').use, 3);
+  assert.ok(!designCourse(m, 1, 6).holes.some((h) => h.feature === 'double'));
+  fix(m, a.found[1], 'person');
+  assert.ok(!designCourse(m, 1, 6).holes.some((h) => ['hill', 'jump'].includes(h.kind)));
+  // cushions are for rolling over
+  m.fixes = [];
+  for (const f of a.found) fix(m, f, 'cushion');
+  const soft = designCourse(m, 1, 9).holes;
+  assert.ok(soft.some((h) => h.kind === 'hill') && !soft.some((h) => h.kind === 'jump'));
 });

@@ -1,7 +1,7 @@
 // A bird's-eye map of the room: which floor is clear, what stands on it, how tall and what colour.
 // Points come from the phone's depth sensor in AR, or from the furniture list in a practice room.
 import { lowThings } from './objects.js';
-import { spread } from './found.js';
+import { spread, GONE, BARE } from './found.js';
 
 export const CELL = 0.06,
   N = 200, // 12 m across
@@ -231,7 +231,7 @@ export class RoomMap {
     }
     // Things the player said aren't there
     for (const f of this.fixes)
-      if (f.kind === 'nothing')
+      if (GONE.includes(f.kind))
         for (const i of spread(f.cells)) {
           thing[i] = 0;
           free[i] = 1;
@@ -298,7 +298,7 @@ export class RoomMap {
       if (c.length * CELL * CELL < 0.25 || Math.hypot(...a.map((v, k) => v - b[k])) < 34)
         for (const i of c) patch[i] = 255;
     }
-    for (const f of this.fixes) if (f.kind === 'floor') for (const i of spread(f.cells)) patch[i] = 255;
+    for (const f of this.fixes) if (BARE.includes(f.kind)) for (const i of spread(f.cells)) patch[i] = 255;
     const things = groups(thing);
     return { map: this, free, thing, clear, patch, own, things, tall };
   }

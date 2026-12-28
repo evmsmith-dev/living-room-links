@@ -10,15 +10,49 @@ export const NAMES = {
   chair: 'Chair',
   table: 'Table',
   footstool: 'Footstool',
+  desk: 'Desk',
+  shelf: 'Shelf',
   box: 'Box',
   book: 'Book',
   toy: 'Toy',
+  shoes: 'Shoes',
+  bag: 'Bag',
+  cushion: 'Cushion',
+  petbed: 'Pet bed',
+  plant: 'Plant',
+  lamp: 'Lamp',
+  tv: 'TV',
+  basket: 'Basket',
+  wall: 'Wall',
+  person: 'Person or pet',
   rug: 'Rug',
+  light: 'Light or shadow',
   furniture: 'Furniture',
   nothing: 'Left out',
   floor: 'Just floor',
 };
-export const SMALL = ['footstool', 'box', 'book', 'toy'];
+export const SMALL = ['footstool', 'box', 'book', 'toy', 'shoes', 'bag', 'cushion', 'petbed'];
+export const SOFT = ['cushion', 'petbed']; // better as a hill than a jump
+export const SOLID = ['plant', 'lamp', 'tv', 'basket', 'wall']; // never climbed or jumped, only gone around
+export const GONE = ['nothing', 'person']; // not part of the room
+export const BARE = ['floor', 'light']; // a patch that's only the floor after all
+// The names a player can choose from
+export const CHOICES = [
+  ['Furniture', ['stairs', 'couch', 'chair', 'table', 'desk', 'bed', 'shelf']],
+  ['Small things, for ramps and hills', SMALL],
+  ['Things to go around', SOLID],
+  ['Leave it out', GONE],
+];
+export const FLOORS = [['On the floor', ['rug', ...BARE]]];
+// What each part of the room could become. The scan shows these as colors.
+export const USES = [
+  null,
+  { say: 'could be a ramp or hill', key: 'Ramp or hill', c: '#ffd23f' },
+  { say: 'could be a climb or drop', key: 'Climb or drop', c: '#ff8a3c' },
+  { say: 'go around it', key: 'Go around', c: '#b49bff' },
+  { say: 'a stairs hole', key: 'Stairs', c: '#ff6f9c' },
+  { say: 'changes the surface', key: 'Rug', c: '#4fd8ff' },
+];
 const area = (cells) => cells.length * CELL * CELL;
 const sides = (i) => [i - 1, i + 1, i - N, i + N];
 
@@ -54,7 +88,8 @@ function guess(cells, R) {
     // a back rises well above the seat, and a table doesn't
     backed = q(0.95) - q(0.35) > 0.17 && q(0.95) > 0.6;
   let kind;
-  if (size > 5) kind = 'furniture';
+  if (q(0.8) >= 1.2) kind = size < 0.15 ? 'lamp' : 'shelf';
+  else if (size > 5) kind = 'furniture';
   else if (h < 0.1) kind = size < 0.02 ? 'toy' : 'book';
   else if (backed) kind = size > 0.75 ? 'couch' : 'chair';
   else if (size > 2.1 && h < 0.75) kind = 'bed';
@@ -85,11 +120,13 @@ export function nameThings(R, stairs) {
     if (cells.length) add(cells, 'stairs', stairs.rise * 2);
   }
   for (const [from, to, least] of [
+    [1.2, 9, 3],
     [0.17, 1.2, 4],
     [0.02, 0.17, 4],
   ])
     for (const cells of band(R, skip, from, to)) {
-      if (cells.length < least || smear(R, cells, to)) continue;
+      // a wall needs no name
+      if (cells.length < least || smear(R, cells, to) || (from > 1 && area(cells) > 1.2)) continue;
       const { kind, h } = guess(cells, R);
       add(cells, kind, h);
     }
@@ -105,7 +142,7 @@ export function nameThings(R, stairs) {
         .sort((a, b) => b.n - a.n)[0]?.o;
     if (best && best.kind !== 'stairs') Object.assign(best, { kind: f.kind, sure: true });
     else if (best) best.sure = f.kind === 'stairs';
-    else if (['nothing', 'floor', 'stairs'].includes(f.kind)) {
+    else if ([...GONE, ...BARE, 'stairs'].includes(f.kind)) {
       add(f.cells, f.kind, f.kind === 'stairs' ? 0.3 : 0);
       out.at(-1).sure = true;
       // said to be stairs, but the steps can't be made out yet

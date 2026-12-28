@@ -1,6 +1,6 @@
 // Designs courses on a second thread, so the picture never freezes while a phone thinks.
 import { RoomMap } from './room-map.js';
-import { designCourse, landOn } from './course.js';
+import { designCourse, landOn, usesOf } from './course.js';
 import { nameThings, stairsIn } from './found.js';
 
 // ---- The jobs themselves, which run on either thread ----
@@ -14,7 +14,9 @@ const jobs = {
   },
   look({ map }) {
     const R = map.read();
-    return nameThings(R, stairsIn(R));
+    const stairs = stairsIn(R),
+      found = nameThings(R, stairs);
+    return { found, use: usesOf(R, found, stairs) };
   },
 };
 const inWorker = typeof document === 'undefined' && typeof self !== 'undefined' && !!self.postMessage;
@@ -89,5 +91,5 @@ export async function design(map, options, say) {
   for (const h of got.holes) h.land = landOn(got.R);
   return got;
 }
-// Names what has been scanned so far. Gives null if it's still busy.
+// Names what has been scanned so far, and says what each square could become. Gives null if it's still busy.
 export const look = async (map) => (waiting.size ? null : run('look', { map }));

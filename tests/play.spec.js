@@ -198,6 +198,10 @@ test('AR: scan a room, play in it, turn the lights off, move a table', async ({ 
   const couch = page.getByRole('button', { name: 'Couch. Change this' });
   await expect(couch).toBeVisible({ timeout: 20_000 });
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/ar-names.png` });
+  // the colors are explained, and the couch says what it could become
+  await expect(couch).toContainText('could be a climb');
+  await expect(page.locator('#key')).toContainText('Clear floor');
+  await expect(page.locator('#key')).toContainText('Climb or drop');
   await couch.click();
   await expect(page.getByRole('heading', { name: 'What is this?' })).toBeVisible();
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/ar-what.png` });
