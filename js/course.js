@@ -556,25 +556,45 @@ function stairHole(R, rand) {
   const s = stairsIn(R);
   if (!s) return null;
   R.stairs = s;
-  for (const out of [0.45, 0.38, 0.55]) {
-    const land = spotOn(s, -out);
-    if (at(...land) < 0 || sample(R.clear, ...land) < 0.24) continue;
-    const w = walks(R.clear, at(...land));
-    let best = null;
-    for (let n = 0; n < 4000; n++) {
-      const c = Math.floor(rand() * N * N);
-      if (R.clear[c] < 0.27 || !(w.cost[c] > 0.45 && w.cost[c] < 3)) continue;
-      const p = centre(c),
-        ahead = -onStairs(s, ...p)[0] / (gap(p, s.foot) || 1),
-        score = Math.min(w.cost[c], 1.5) + ahead * 0.6;
-      if (ahead > 0.2 && (!best || score > best.score)) best = { score, c };
-    }
-    if (!best) continue;
-    const path = spread([spotOn(s, (s.steps - 0.5) * s.run), land]).concat(route(R.clear, w, best.c).slice(1));
-    return { ...describe(R, path), kind: 'stairs', stairs: s, main: -1 };
+  // The floor at the foot is often only partly scanned. If there's no hole to be had from what was seen, count
+  // small gaps there as floor. Anything really standing there would have been seen.
+  const near = R.free.slice();
+  for (let i = 0; i < N * N; i++) {
+    if (near[i] || R.thing[i]) continue;
+    const [t, side] = onStairs(s, ...centre(i));
+    if (t > -1.3 && t < 0 && Math.abs(side) < s.half + 0.35) near[i] = 1;
   }
+  const filled = { ...R, free: near, clear: signed(near) };
+  for (const [room, need] of [
+    [R, 0.24],
+    [R, 0.17],
+    [filled, 0.24],
+    [filled, 0.17],
+  ])
+    for (const out of [0.45, 0.38, 0.55, 0.7])
+      for (const side of [0, 0.12, -0.12]) {
+        const land = spotOn(s, -out, side);
+        if (at(...land) < 0 || sample(room.clear, ...land) < need) continue;
+        const w = walks(room.clear, at(...land));
+        let best = null;
+        for (let n = 0; n < 4000; n++) {
+          const c = Math.floor(rand() * N * N);
+          if (room.clear[c] < need + 0.03 || !(w.cost[c] > 0.4 && w.cost[c] < 3)) continue;
+          const p = centre(c),
+            ahead = -onStairs(s, ...p)[0] / (gap(p, s.foot) || 1),
+            score = Math.min(w.cost[c], 1.5) + ahead * 0.6;
+          if (ahead > 0.2 && (!best || score > best.score)) best = { score, c };
+        }
+        if (!best) continue;
+        const path = spread([spotOn(s, (s.steps - 0.5) * s.run, side), land]).concat(
+          route(room.clear, w, best.c).slice(1),
+        );
+        return { ...describe(room, path), kind: 'stairs', stairs: s, main: -1, room };
+      }
   return null;
 }
+// Is there enough floor at the foot of the stairs to play them?
+export const stairsReady = (R) => !!stairHole(R, seeded(1));
 
 // Each hole gets one feature, and no feature is used twice on a course.
 // The first group comes from the shape of the room. The rest fill a longer course.
@@ -760,7 +780,7 @@ export function designCourse(map, seed = 1, want = 6, level = 1, say = () => {})
   R.found = nameThings(R, R.stairs);
   const used = [];
   const holes = picked.map((c, i) => {
-    const h = buildHole(R, c, used, rand, L);
+    const h = buildHole(c.room || R, c, used, rand, L);
     h.number = i + 1;
     used.push(h.theme);
     return h;

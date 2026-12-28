@@ -2,11 +2,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { RoomMap, themeOf, THEMES, sample, at } from '../js/room-map.js';
-import { designCourse, usesOf, field, seeded, BALL } from '../js/course.js';
+import { designCourse, usesOf, stairsReady, field, seeded, BALL } from '../js/course.js';
 import { nameThings, stairsIn } from '../js/found.js';
 import { pack, unpack } from '../js/report.js';
 import { ROOMS, copyRoom, mapRoom } from '../js/rooms.js';
-import { newBall, putt, roll, rollAll, rescue, rattle } from '../js/physics.js';
+import { newBall, putt, roll, wake, armAt, rollAll, rescue, rattle } from '../js/physics.js';
 
 const course = (room, seed = 1, count = 6, level = 1) => {
   const m = new RoomMap();
@@ -615,4 +615,55 @@ test('two things in line make a double hill, and names decide what gets built on
   for (const f of a.found) fix(m, f, 'cushion');
   const soft = designCourse(m, 1, 9).holes;
   assert.ok(soft.some((h) => h.kind === 'hill') && !soft.some((h) => h.kind === 'jump'));
+});
+
+test('stairs become a hole even when the floor in front was only partly scanned', () => {
+  const r = seeded(21);
+  let made = 0;
+  for (let k = 0; k < 10; k++) {
+    const m = new RoomMap(),
+      gaps = Array.from({ length: 26 }, () => [-r() * 2.4, (r() - 0.5) * 2, 0.1 + r() * 0.12]);
+    for (let n = 0; n < 78000; n++) {
+      const t = -3 + r() * 6,
+        w = (r() - 0.5) * 3.4,
+        h = t > 0 ? (Math.floor(t / 0.27) + 1) * 0.18 : 0;
+      if (h > 2.1 || (t > 0 && Math.abs(w) > 0.45)) continue;
+      if (t <= 0 && gaps.some((g) => Math.hypot(t - g[0], w - g[1]) < g[2])) continue;
+      m.add(t, h + (r() + r() + r() - 1.5) * 0.03, w, null, 0.02);
+    }
+    assert.ok(stairsReady(m.read()));
+    const h = designCourse(m, k + 1, 4).holes.find((q) => q.kind === 'stairs');
+    if (h && play(h)) made++;
+  }
+  console.log(`  ${made} of 10 staircases with patchy floors can be played`);
+  assert.equal(made, 10);
+});
+test('the spinning arm never passes through a resting ball', () => {
+  const base = course(copyRoom(ROOMS[0]), 1, 9).holes.find((q) => !q.lift && !q.plat && !q.stairs),
+    c = base.path[base.path.length >> 1],
+    o = { type: 'spinner', p: c, dir: [1, 0], sides: [0.36, 0.36], period: 4.2, phase: 0 },
+    // plenty of open sand, so only the arm matters
+    h = { ...base, parts: [o], d: base.d.map(() => 0.5), real: base.real.map(() => 0.5), surf: base.surf.map(() => 0) };
+  for (const far of [0.07, 0.1, 0.15, 0.2, 0.25, 0.27])
+    for (let k = 0; k < 12; k++) {
+      const a = k * 0.52,
+        b = newBall(h),
+        t0 = (a / 6.283) * 4.2 + 0.5;
+      b.x = c[0] + Math.cos(a) * far;
+      b.z = c[1] + Math.sin(a) * far;
+      let inside = 0,
+        moved = false;
+      for (let t = t0; t < t0 + 4.5; t += 1 / 60) {
+        wake(h, b, t);
+        if (b.moving) {
+          moved = true;
+          roll(h, b, 1 / 60, t);
+        }
+        const [x, z, x2, z2] = armAt(o, t),
+          [dx, dz] = [x2 - x, z2 - z],
+          q = Math.max(0, Math.min(1, ((b.x - x) * dx + (b.z - z) * dz) / (dx * dx + dz * dz)));
+        if (Math.hypot(b.x - x - dx * q, b.z - z - dz * q) < 0.03) inside++;
+      }
+      assert.ok(moved && inside < 2, `${far} m out: inside the arm for ${inside} frames`);
+    }
 });

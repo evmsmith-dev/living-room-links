@@ -1,7 +1,7 @@
 // Puts names to what the scan found, so the player can see them and put any wrong ones right.
 // The guesses come only from size, height and shape.
 import { CELL, N, at, centre, groups } from './room-map.js';
-import { findStairs, onStairs } from './stairs.js';
+import { findStairs, onStairs, spotOn } from './stairs.js';
 
 export const NAMES = {
   stairs: 'Stairs',
@@ -68,7 +68,18 @@ export function stairsIn(R) {
     fixes = R.map.fixes;
   for (const f of fixes) if (f.kind !== 'stairs') for (const i of spread(f.cells, 2)) thing[i] = 0;
   const sure = fixes.find((f) => f.kind === 'stairs');
-  return (sure && findStairs(thing, R.tall, R.free, sure)) || findStairs(thing, R.tall, R.free);
+  const got = (sure && findStairs(thing, R.tall, R.free, sure)) || findStairs(thing, R.tall, R.free);
+  if (got) return got;
+  // More scanning can blur stairs that were clear a moment ago. Keep them while there's still something there.
+  const old = R.map.stairs;
+  if (!old) return null;
+  let there = 0;
+  for (let k = 0; k < old.steps; k++)
+    for (const side of [-0.15, 0, 0.15]) {
+      const i = at(...spotOn(old, (k + 0.5) * old.run, side));
+      if (i >= 0 && thing[i] && Math.abs(R.tall[i] - (k + 1) * old.rise) < 0.2) there++;
+    }
+  return there > old.steps * 3 * 0.6 ? old : null;
 }
 
 function band(R, skip, from, to) {

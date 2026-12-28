@@ -583,6 +583,7 @@ function playRoom(r) {
 function buildRoom(quiet) {
   map.marks = [];
   map.fixes = [];
+  map.stairs = null;
   mapRoom(map, S.room);
   W.showRoom(S.room);
   W.backdrop(true);
@@ -717,7 +718,7 @@ function label(found) {
     // reuse the buttons, so one never vanishes under a finger
     const b = labels.children[i] || labels.appendChild(document.createElement('button'));
     const small = document.createElement('small');
-    small.textContent = USES[f.use]?.say || '';
+    small.textContent = f.kind === 'stairs' && !S.ready ? 'show me the floor in front' : USES[f.use]?.say || '';
     b.replaceChildren(NAMES[f.kind], ...(small.textContent ? [small] : []));
     b.className = f.sure ? 'sure' : '';
     b.ariaLabel = `${NAMES[f.kind]}. Change this`;
@@ -725,7 +726,9 @@ function label(found) {
   });
 }
 // Each look is a fresh guess, so keep the name a thing has had most often, and wait until it's been seen twice
-function settle({ found, use }) {
+function settle({ found, use, stairs: seen, ready }) {
+  if (seen) map.stairs = seen;
+  S.ready = ready;
   S.use = use;
   key();
   S.seen = found.map((f) => {
@@ -955,10 +958,14 @@ function scanning(t) {
   $('scanTip').textContent =
     k < 1
       ? S.stairs
-        ? 'Found your stairs! Now show me more clear floor, until the bar is full.'
+        ? S.ready
+          ? 'Found your stairs! Now show me more clear floor, until the bar is full.'
+          : 'Found your stairs! Now look slowly over the floor in front of them, so the ball has somewhere to land.'
         : 'Look slowly over the floor and along the furniture. The colors show what each part could become.'
       : S.stairs
-        ? 'Found your stairs! They’ll be one of your holes. Tap a name if it’s wrong, or build it now.'
+        ? S.ready
+          ? 'Found your stairs! They’ll be one of your holes. Tap a name if it’s wrong, or build it now.'
+          : 'To play your stairs, look slowly over the floor in front of them. Or build a course without them.'
         : S.eyes.depth
           ? 'That’s enough for a course. Tap a name if it’s wrong. Tap a book or toy I missed to add it.'
           : 'That’s enough for a course. Keep looking around for more holes, or build it now.';

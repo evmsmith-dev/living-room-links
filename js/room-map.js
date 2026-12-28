@@ -140,6 +140,7 @@ export class RoomMap {
       tinked: z(),
       avg: z(),
       avgN: z(),
+      stairs: null, // the last staircase recognised
       marks: [], // spots the player tapped, to add something the phone missed
       fixes: [], // names the player put right: { x, z, kind, cells, flat }
     });

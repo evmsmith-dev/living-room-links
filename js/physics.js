@@ -401,6 +401,7 @@ function step(h, b, t) {
         capsule(b, ax, az, bx, bz, 0.018, 0.5);
         b.vx += sx;
         b.vz += sz;
+        capsule(b, ...o.p, ...o.p, HUB, 0.5);
       } else if (o.type === 'wall') {
         const n = [-o.dir[1], o.dir[0]],
           reach = o.from < 0 ? -o.sides[0] : o.sides[1];
@@ -491,6 +492,7 @@ export function rollAll(h, balls, dt, t) {
   }
   if (!balls.some((b) => b.moving)) first.left = 0;
 }
+export const HUB = 0.035; // the middle of the spinner
 // A resting ball gets nudged on if a moving part reaches it
 export function wake(h, b, t) {
   if (b.moving || b.in || b.y > h.deckH + 0.2) return;
@@ -513,8 +515,17 @@ export function wake(h, b, t) {
         dx = bx - ax,
         dz = bz - az,
         k = Math.max(0, Math.min(1, ((b.x - ax) * dx + (b.z - az) * dz) / (dx * dx + dz * dz)));
-      if (Math.hypot(b.x - ax - dx * k, b.z - az - dz * k) < 0.018 + BALL)
-        Object.assign(b, { vx: 0, vz: 0, moving: true, age: 0, from: [b.x, b.z] });
+      const ex = b.x - ax - dx * k,
+        ez = b.z - az - dz * k,
+        e = Math.hypot(ex, ez) || 1e-6,
+        w = (Math.PI * 2) / o.period,
+        // how fast the arm is coming at the ball, where they touch
+        push = (-(b.z - o.p[1]) * w * ex + (b.x - o.p[0]) * w * ez) / e;
+      if (e < 0.018 + BALL && push > 0) {
+        // Set it off faster than the arm. At no speed, it would count as stopped and the arm would pass through.
+        const v = Math.max(0.16, push * 1.5);
+        Object.assign(b, { vx: (ex / e) * v, vz: (ez / e) * v, moving: true, age: 0, from: [b.x, b.z] });
+      }
     } else if (o.type === 'door' && doorShut(o, t)) {
       const dx = b.x - o.p[0],
         dz = b.z - o.p[1],

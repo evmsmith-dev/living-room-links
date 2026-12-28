@@ -26,11 +26,19 @@ export async function pack(map, about) {
       all[j * N * N + i] = Math.max(0, Math.min(65535, Math.round(map[k][i] * by + plus)));
   });
   const room = toText(await pipe(new Uint8Array(all.buffer), new CompressionStream('deflate')));
-  return JSON.stringify({ game: 'Living Room Links', format: 1, ...about, marks: map.marks, fixes: map.fixes, room });
+  return JSON.stringify({
+    game: 'Living Room Links',
+    format: 1,
+    ...about,
+    marks: map.marks,
+    fixes: map.fixes,
+    stairs: map.stairs,
+    room,
+  });
 }
 export async function unpack(text) {
-  const { room, marks, fixes, ...about } = JSON.parse(text),
-    map = Object.assign(new RoomMap(), { marks, fixes }),
+  const { room, marks, fixes, stairs = null, ...about } = JSON.parse(text),
+    map = Object.assign(new RoomMap(), { marks, fixes, stairs }),
     bytes = await pipe(
       Uint8Array.from(atob(room), (c) => c.charCodeAt(0)),
       new DecompressionStream('deflate'),
