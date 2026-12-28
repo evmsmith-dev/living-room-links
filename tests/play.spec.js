@@ -349,8 +349,8 @@ test('AR: scan a room, play in it, turn the lights off, move a table', async ({ 
       m = roomToWorld.clone().invert().multiply(W.root.matrixWorld);
     return (
       S.holes
-        // ramps, climbs and islands use real things on purpose
-        .filter((h) => !['drop', 'stairs', 'jump', 'climb', 'island'].includes(h.kind))
+        // ramps, hills, climbs and islands use real things on purpose
+        .filter((h) => !['drop', 'stairs', 'jump', 'hill', 'climb', 'island'].includes(h.kind))
         .every((h) =>
           h.path.every(([x, z]) => {
             const p = new THREE.Vector3(x, 0, z).applyMatrix4(m);
