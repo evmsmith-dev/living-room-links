@@ -286,6 +286,20 @@ footer .text {
   padding-inline: 13px;
   font-size: 16px;
 }
+#hand {
+  position: absolute;
+  left: -20px;
+  top: -8px;
+  pointer-events: none;
+  filter: drop-shadow(0 4px 8px #0d1c5a66);
+}
+#hand svg {
+  width: 72px;
+  height: 72px;
+  fill: #fff;
+  stroke: var(--ink);
+  stroke-width: 2.2;
+}
 #find {
   position: absolute;
   left: 0;

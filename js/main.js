@@ -1,6 +1,6 @@
 // Runs the game: choosing a room, scanning, aiming, scoring.
 import { RoomMap, at as cellAt } from './room-map.js';
-import { designCourse, field } from './course.js';
+import { designCourse, field, surfaceAt } from './course.js';
 import { ROOMS, copyRoom, mapRoom } from './rooms.js';
 import { newBall, putt, roll, wake, rescue } from './physics.js';
 import { findStairs } from './stairs.js';
@@ -64,6 +64,13 @@ function design() {
   if (holes.length) Object.assign(S, { holes, R });
   return holes.length;
 }
+function banner(...lines) {
+  const el = $('intro');
+  lines.forEach((text, i) => (el.children[i].textContent = text));
+  el.classList.remove('show');
+  void el.offsetWidth; // start the animation again
+  el.classList.add('show');
+}
 function startHole(i) {
   S.at = Math.min(i, S.holes.length - 1);
   const h = S.holes[S.at];
@@ -90,13 +97,7 @@ function startHole(i) {
       return li;
     }),
   );
-  const [a, b, c] = $('intro').children;
-  a.textContent = `Hole ${S.at + 1}`;
-  b.textContent = h.name;
-  c.textContent = `Par ${h.par}`;
-  $('intro').classList.remove('show');
-  void $('intro').offsetWidth; // start the animation again
-  $('intro').classList.add('show');
+  banner(`Hole ${S.at + 1}`, h.name, `Par ${h.par}`);
   $('lamp').hidden = !!S.eyes;
   $('skip').hidden = true;
   score();
@@ -109,16 +110,37 @@ function startHole(i) {
 
   teach();
 }
-// The first hole starts with how to putt
+// The first time, a hand shows how to putt. It stops at the first touch, and never comes back once you've putted.
+let taught = false;
+try {
+  taught = localStorage.getItem('links-taught') === '1';
+} catch {
+  // show it each time
+}
 function teach() {
-  if (S.at || S.scores.length) return;
-  const n = S.holes[0];
-  setTimeout(() => {
-    if (S.phase === 'aim' && S.holes[S.at] === n && !S.strokes)
-      tip(
-        `${S.eyes ? 'Touch the screen, pull back' : 'Pull back from the ball'}, then let go to putt. Pull further for more power.`,
-      );
-  }, 5500);
+  S.demo = !taught && !S.at && !S.scores.length ? S.t + 2.2 : 0;
+}
+function demo(t) {
+  const el = $('hand'),
+    on = S.demo && t > S.demo && S.phase === 'aim' && !ptr && !S.aim;
+  el.hidden = !on;
+  if (!on) {
+    if (S.demoing) W.aimArrow(S.ball, null);
+    S.demoing = false;
+    return;
+  }
+  S.demoing = true;
+  tip('Pull back, then let go', 0);
+  const k = ((t - S.demo) % 2.8) / 2.8,
+    pull = k < 0.2 ? 0 : k < 0.62 ? ((k - 0.2) / 0.42) ** 0.8 : 1,
+    gone = k > 0.72,
+    [x, y] = S.eyes ? [innerWidth / 2, innerHeight * 0.5] : ballOnScreen();
+  el.style.transform = `translate(${x}px, ${y + pull * 120}px) scale(${k < 0.1 || gone ? 1.15 : 1})`;
+  el.style.opacity = k < 0.1 ? k * 10 : gone ? Math.max(0, 1 - (k - 0.72) * 8) : 1;
+  const h = S.holes[S.at],
+    q = h.path[8],
+    l = Math.hypot(q[0] - S.ball.x, q[1] - S.ball.z) || 1;
+  W.aimArrow(S.ball, pull > 0.05 && !gone ? [(q[0] - S.ball.x) / l, (q[1] - S.ball.z) / l] : null, pull * 0.5);
 }
 const PART = {
   hop: 'Too soft, and it rolls back down.',
@@ -133,12 +155,12 @@ const PART = {
   chicane: 'Two walls block the straight line.',
 };
 const WORLD = [
-  (c) => `${c ? 'Something brown nearby' : 'This one'} made sand, so putt harder.`,
-  (c) => `${c ? 'Something red nearby' : 'This one'} made lava, so the ball runs fast.`,
-  (c) => `${c ? 'Something blue nearby' : 'This one'} made a river that flows to the cup.`,
-  (c) => `${c ? 'Something green nearby' : 'This one'} made a bumpy meadow.`,
-  (c) => `${c ? 'Something dark nearby' : 'This one'} made deep space. The cup pulls the ball in.`,
-  (c) => `${c ? 'Something pale nearby' : 'This one'} made ice, so putt gently.`,
+  () => 'Sand is slow, so putt harder.',
+  () => 'Lava is fast.',
+  () => 'The river flows to the cup.',
+  () => 'The meadow is bumpy.',
+  () => 'In space, the cup pulls the ball in.',
+  () => 'Ice is slippery, so putt gently.',
 ];
 const score = () => {
   $('strokes').textContent = S.strokes;
@@ -452,6 +474,15 @@ function hit() {
   S.aim = null;
   S.keys.on = false;
   W.aimArrow(S.ball, null);
+  S.demo = 0;
+  if (!taught) {
+    taught = true;
+    try {
+      localStorage.setItem('links-taught', '1');
+    } catch {
+      // shown again next time
+    }
+  }
   S.strokes++;
   score();
   S.phase = 'roll';
@@ -601,8 +632,10 @@ function finish(skipped) {
   S.phase = 'done';
   const n = S.strokes - h.par;
   if (!skipped) {
-    W.cheer(h.cup);
-    sound.sink(n <= 0);
+    const how = S.strokes === 1 ? 'ace' : n < 0 ? 'under' : n ? 'over' : 'par';
+    sound.drop();
+    sound.fanfare(how);
+    setTimeout(() => W.cheer(h.cup, S.ball.cup || 0, { ace: 1, under: 0.75, par: 0.45, over: 0.2 }[how]), 430);
   }
   $('doneTitle').textContent = skipped
     ? 'On to the next one'
@@ -617,6 +650,7 @@ function finish(skipped) {
             : n === 1
               ? 'Bogey'
               : 'In the cup';
+  if (!skipped) banner('', $('doneTitle').textContent, '');
   $('doneText').textContent = skipped
     ? `Scored as ${S.strokes}.`
     : `${S.strokes} ${S.strokes === 1 ? 'putt' : 'putts'} on a par ${h.par}.`;
@@ -632,7 +666,7 @@ function finish(skipped) {
     () => {
       if (S.phase === 'done') screen('done');
     },
-    skipped ? 0 : 1100,
+    skipped ? 0 : 2100,
   );
 }
 function card() {
@@ -693,8 +727,8 @@ function placeCamera(dt) {
     cam.az += Math.atan2(Math.sin(cam.want - cam.az), Math.cos(cam.want - cam.az)) * Math.min(1, dt * 4);
   }
   const tall = Math.max(1, 0.75 / W.camera.aspect),
-    dist = mv ? 7.6 * tall : menuing ? 3.9 * tall : 1.55 * tall + 0.4,
-    el = mv ? 1.15 : cam.el;
+    dist = mv ? 7.6 * tall : menuing ? 3.9 * tall : S.phase === 'done' ? 1.05 : 1.55 * tall + 0.4,
+    el = mv ? 1.15 : S.phase === 'done' ? 0.62 : cam.el;
   cam.now.lerp(cam.to, Math.min(1, dt * 6));
   cam.d = (cam.d ?? dist) + (dist - (cam.d ?? dist)) * Math.min(1, dt * 4);
   cam.e = (cam.e ?? el) + (el - (cam.e ?? el)) * Math.min(1, dt * 7);
@@ -769,19 +803,27 @@ export function tick(ms, frame) {
     }
     if (b.moving) {
       const wasAir = b.air;
-      roll(h, b, dt, t);
+      // Slow down for the last few inches, when it might just drop
+      const c = Math.hypot(b.x - h.cup[0], b.z - h.cup[1]),
+        v = Math.hypot(b.vx, b.vz),
+        tense =
+          !W.calm && c < 0.2 && v > 0.1 && v < 1.4 && !b.air && b.vx * (h.cup[0] - b.x) + b.vz * (h.cup[1] - b.z) > 0;
+      S.pace = (S.pace ?? 1) + ((tense ? 0.4 : 1) - (S.pace ?? 1)) * Math.min(1, dt * 14);
+      roll(h, b, dt * S.pace, t);
+      sound.rolling(b.moving && !b.air ? v : 0, surfaceAt(h, b.x, b.z));
       if (b.hit > 0.15) sound.knock(b.hit, b.hitReal || (wasAir && !b.air));
       b.hit = 0;
       b.hitReal = false;
     }
     if (S.phase === 'roll' && !b.moving) {
+      sound.rolling(0, 0);
       if (b.in) finish();
       else {
         if (b.out) {
           rescue(h, b);
           S.strokes++;
           score();
-          sound.tone(330, 0, 0.18, 0.08, 'triangle', 0.7);
+          sound.oops();
           tip('Out of bounds! That costs one extra stroke. Try again from the same spot.', 5000);
         }
         S.phase = 'aim';
@@ -802,6 +844,8 @@ export function tick(ms, frame) {
   $('lost').hidden = !(S.lostAt && t - S.lostAt > 0.7);
   findBall(playing && $('lost').hidden);
   powerBar();
+  demo(t);
+  sound.music(playing || S.phase === 'done');
   W.renderer.render(W.scene, W.camera);
 }
 // Phones sometimes take the graphics away when memory runs low. Rebuild the hole when they come back.

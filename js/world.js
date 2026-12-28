@@ -1049,11 +1049,23 @@ const bits = Array.from({ length: 48 }, (_, i) => {
   root.add(m);
   return { m, v: new THREE.Vector3(), t: 9 };
 });
-export function cheer([x, z], y = 0) {
+// A bright ring spreads from the cup, then confetti. The better the score, the more there is.
+const ripple = new THREE.Mesh(
+  new THREE.RingGeometry(0.86, 1, 56).rotateX(-Math.PI / 2),
+  new THREE.MeshBasicMaterial({ color: '#ffd23f', transparent: true, depthWrite: false, side: THREE.DoubleSide }),
+);
+ripple.visible = false;
+ripple.userData.t = 9;
+root.add(ripple);
+export function cheer([x, z], y = 0, size = 1) {
   if (calm) return;
-  for (const b of bits) {
+  ripple.position.set(x, y + LIFT + 0.02, z);
+  ripple.userData.t = 0;
+  ripple.userData.size = 0.35 + size * 0.5;
+  for (const b of bits.slice(0, Math.round(bits.length * size))) {
     const a = Math.random() * 7,
       s = Math.random() * 0.6;
+    b.low = y;
     b.m.position.set(x, y + 0.05, z);
     b.v.set(Math.cos(a) * s, 1.4 + Math.random() * 1.3, Math.sin(a) * s);
     b.t = 0;
@@ -1076,7 +1088,8 @@ export function aimArrow(b, dir, power) {
 const axis = new THREE.Vector3(),
   spin = new THREE.Quaternion(),
   eye = new THREE.Vector3();
-let last = [0, 0];
+let last = [0, 0],
+  sunk = 0;
 export function drawBall(b, show, playing, eyeWorld) {
   ballMesh.visible = show;
   const dx = b.x - last[0],
@@ -1085,8 +1098,17 @@ export function drawBall(b, show, playing, eyeWorld) {
   if (d > 1e-5 && d < 0.3)
     ballMesh.quaternion.premultiply(spin.setFromAxisAngle(axis.set(dz / d, 0, -dx / d), d / BALL));
   last = [b.x, b.z];
-  const y = b.in ? (b.cup || 0) - 0.06 : b.y + LIFT + BALL;
-  ballMesh.position.set(b.x, b.in ? ballMesh.position.y + (y - ballMesh.position.y) * 0.25 : y, b.z);
+  // Going down: it circles the inside of the cup as it falls, then knocks on the bottom
+  sunk = b.in ? sunk + 1 / 60 : 0;
+  const fall = b.in ? Math.min(1, (sunk / 0.34) ** 2) : 0,
+    knockUp = sunk > 0.34 ? Math.abs(Math.sin((sunk - 0.34) * 22)) * 0.012 * Math.max(0, 1 - (sunk - 0.34) * 4) : 0;
+  const y = b.in ? (b.cup || 0) + LIFT + BALL - fall * 0.1 + knockUp : b.y + LIFT + BALL;
+  if (b.in && shown) {
+    const c = shown.h.cup,
+      r = Math.min(Math.hypot(b.x - c[0], b.z - c[1]), CUP - BALL * 0.7) * Math.max(0.25, 1 - sunk * 1.6),
+      a = Math.atan2(b.z - c[1], b.x - c[0]) + sunk * 11 * Math.max(0, 1 - sunk);
+    ballMesh.position.set(c[0] + Math.cos(a) * r, y, c[1] + Math.sin(a) * r);
+  } else ballMesh.position.set(b.x, y, b.z);
   halo.visible = show && playing && !b.moving;
   halo.position.set(b.x, b.y + LIFT + 0.003, b.z);
   ghost.visible = show && !b.in;
@@ -1341,7 +1363,13 @@ export function updateWorld(dt, t, b) {
     c.v.y -= 3.6 * dt;
     c.m.position.addScaledVector(c.v, dt);
     c.m.rotation.set(c.t * 9, c.t * 5, 0);
-    if (c.m.position.y < 0.01) c.v.set(0, 0, 0);
+    if (c.v.y < 0 && c.m.position.y < (c.low || 0) + 0.01) c.v.set(0, 0, 0);
+  }
+  const ring = (ripple.userData.t += dt / 0.7);
+  ripple.visible = ring < 1;
+  if (ring < 1) {
+    ripple.scale.setScalar(CUP + (1 - (1 - ring) ** 3) * ripple.userData.size);
+    ripple.material.opacity = 1 - ring;
   }
   if (!shown) {
     flies.material.opacity = 0;

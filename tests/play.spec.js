@@ -350,3 +350,19 @@ test('AR: a real staircase becomes a hole', async ({ page }) => {
   expect(end.high).toBeGreaterThan(0.5);
   expect(end.in || end.low < 0.05).toBe(true);
 });
+
+test('a hand shows how to putt once, and sound can be turned off', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Bedroom' }).click();
+  await expect(page.locator('#hand')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('#tip')).toHaveText('Pull back, then let go');
+  await page.getByRole('button', { name: 'Sound is on' }).click();
+  await expect(page.getByRole('button', { name: 'Sound is off' })).toBeVisible();
+  await tapIn(page);
+  await expect(page.locator('#hand')).toBeHidden();
+  await page.reload();
+  await page.getByRole('button', { name: 'Bedroom' }).click();
+  await expect(page.getByRole('button', { name: 'Sound is off' })).toBeVisible();
+  await page.waitForTimeout(4500);
+  await expect(page.locator('#hand')).toBeHidden();
+});
