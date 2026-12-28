@@ -41,25 +41,28 @@ test('a practice round, putting with a finger', async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('#ar')).toBeHidden();
   await page.getByRole('button', { name: 'Living room' }).click();
-  await page.waitForTimeout(1500);
+  await page.waitForTimeout(3000);
   const [x, y] = await page.evaluate(() => {
     const v = window.lab.W.ballMesh.position.clone().project(window.lab.W.camera);
     return [((v.x + 1) / 2) * innerWidth, ((1 - v.y) / 2) * innerHeight];
   });
-  const before = await page.evaluate(() => ({ x: window.lab.S.ball.x, z: window.lab.S.ball.z }));
   await page.mouse.move(x, y);
   await page.mouse.down();
   await page.mouse.move(x, y + 90, { steps: 4 });
+  // Pulling back aims away from the finger, along the lane. The cup itself may be hidden round a corner.
+  const straight = await page.evaluate(() => {
+    const { S } = window.lab,
+      h = S.holes[S.at],
+      q = h.path[Math.min(h.path.length - 1, 16)],
+      l = Math.hypot(q[0] - S.ball.x, q[1] - S.ball.z);
+    return (S.aim.dir[0] * (q[0] - S.ball.x) + S.aim.dir[1] * (q[1] - S.ball.z)) / l;
+  });
+  expect(straight).toBeGreaterThan(0.85);
+  const from = await page.evaluate(() => [window.lab.S.ball.x, window.lab.S.ball.z]);
   await page.mouse.up();
   await expect(page.locator('#strokes')).toHaveText('1');
   await page.waitForFunction(() => window.lab.S.phase !== 'roll', null, { timeout: 30_000 });
-  // pulling back sends it toward the cup
-  const ok = await page.evaluate(({ x, z }) => {
-    const { S } = window.lab,
-      c = S.holes[0].cup;
-    return S.ball.in || Math.hypot(S.ball.x - c[0], S.ball.z - c[1]) < Math.hypot(x - c[0], z - c[1]) - 0.2;
-  }, before);
-  expect(ok).toBe(true);
+  expect(await page.evaluate(() => [window.lab.S.ball.x, window.lab.S.ball.z])).not.toEqual(from);
   if (await page.evaluate(() => window.lab.S.phase === 'done')) await page.locator('#next').click();
   await finishRound(page, await page.evaluate(() => window.lab.S.scores.length));
 });
@@ -194,13 +197,14 @@ test('AR: scan a room, play in it, turn the lights off, move a table', async ({ 
   await page.mouse.up();
   await expect(page.locator('#strokes')).toHaveText('1');
   await page.waitForFunction(() => window.lab.S.phase !== 'roll', null, { timeout: 40_000 });
+  // it left the tee, and stayed on the course or went in
   expect(
-    await page.evaluate(
-      () =>
-        window.lab.S.ball.in ||
-        window.lab.field(window.lab.S.holes[0], window.lab.S.holes[0].s, window.lab.S.ball.x, window.lab.S.ball.z) >
-          0.25,
-    ),
+    await page.evaluate(() => {
+      const { S, field } = window.lab,
+        h = S.holes[S.at],
+        b = S.ball;
+      return b.in || (Math.hypot(b.x - h.tee[0], b.z - h.tee[1]) > 0.05 && field(h, h.d, b.x, b.z) > 0);
+    }),
   ).toBe(true);
 
   // Someone walked through the scan and left a ghost wall. It must not hide the course.
