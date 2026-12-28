@@ -1,5 +1,7 @@
 // Every sound is made here, so there are no audio files.
-let ac;
+let ac,
+  off = false;
+export const mute = (on) => (off = on);
 export const wakeSound = () => {
   try {
     ac ??= new AudioContext();
@@ -7,7 +9,7 @@ export const wakeSound = () => {
   } catch {}
 };
 export function tone(f, at = 0, len = 0.3, vol = 0.1, type = 'triangle', slide = 1) {
-  if (!ac) return;
+  if (!ac || off) return;
   const o = ac.createOscillator(),
     v = ac.createGain(),
     t = ac.currentTime + at;

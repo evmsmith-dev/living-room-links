@@ -99,12 +99,18 @@ const SURFACE = [
     g.strokeStyle = '#d9f1ff';
     for (let y = 48; y < 256; y += 64) wave(g, y, 4, -8);
   }),
-  paper('#45ab55', (g, r) => {
-    g.fillStyle = '#58bd63';
+  paper('#3f9f4e', (g, r) => {
+    // short artificial grass, mown in stripes
+    g.fillStyle = '#4bad59';
     g.fillRect(0, 0, 256, 128);
-    for (let i = 0; i < 700; i++) {
-      g.fillStyle = r() < 0.5 ? '#3b9a4c' : '#74cf78';
-      g.fillRect(r() * 256, r() * 256, 2, 6);
+    for (let i = 0; i < 5200; i++) {
+      const y = r() * 256;
+      g.strokeStyle = `hsla(${118 + r() * 26}, ${36 + r() * 22}%, ${(y < 128 ? 34 : 28) + r() * 26}%, 0.55)`;
+      const x = r() * 256;
+      g.beginPath();
+      g.moveTo(x, y);
+      g.lineTo(x + r() * 3 - 1.5, y - 2 - r() * 4);
+      g.stroke();
     }
   }),
   paper('#2a1f66', (g, r) => {
@@ -540,6 +546,48 @@ export function showHole(h, R) {
     m.receiveShadow = true;
     group.add(m);
   });
+  // Show the slopes: arrows up each ramp, a white line where it starts and a striped lip at a jump
+  if (h.lift) {
+    const marks = [],
+      spotAt = (s) => {
+        const i = Math.max(
+            1,
+            h.along.findIndex((v) => v >= Math.min(s, h.total - 1e-4)),
+          ),
+          p = h.path[i - 1],
+          q = h.path[i],
+          l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1,
+          f = (s - h.along[i - 1]) / l;
+        return { x: p[0] + (q[0] - p[0]) * f, z: p[1] + (q[1] - p[1]) * f, d: [(q[0] - p[0]) / l, (q[1] - p[1]) / l] };
+      },
+      // a small painted bar lying on the course, s along it and w across it
+      bar = (s, w, y, tilt, turn, c, sx, sz) => {
+        const p = spotAt(s),
+          g = part(box, c, 0, 0, 0, 0, turn, 0, sx, 0.004, sz);
+        const m = new THREE.Matrix4()
+          .makeRotationY(Math.atan2(p.d[0], p.d[1]))
+          .multiply(new THREE.Matrix4().makeRotationX(-tilt))
+          .setPosition(p.x + p.d[1] * w, y + LIFT + 0.003, p.z - p.d[0] * w);
+        marks.push(g.applyMatrix4(m));
+      };
+    for (let k = 1; k < h.lift.length; k++) {
+      const [a, ha] = h.lift[k - 1],
+        [b, hb] = h.lift[k];
+      if (hb > ha) {
+        const tilt = Math.atan2(hb - ha, b - a),
+          n = Math.max(1, Math.min(4, Math.floor((b - a) / 0.16)));
+        bar(a + 0.012, 0, ha, tilt, 0, '#ffffff', 0.42, 0.024);
+        for (let i = 0; i < n; i++) {
+          const f = (i + 0.6) / n;
+          for (const q of [-1, 1])
+            bar(a + (b - a) * f, q * 0.04, ha + (hb - ha) * f, tilt, q * 0.8, '#ffd23f', 0.12, 0.024);
+        }
+      } else if (b <= a)
+        for (let i = -4; i < 4; i++)
+          bar(a - 0.018, (i + 0.5) * 0.055, ha, 0, 0, i % 2 ? '#141d3d' : '#ffd23f', 0.055, 0.032);
+    }
+    group.add(merged(marks, solid, false));
+  }
   // rails
   const rp = [],
     rc = [],
@@ -920,17 +968,27 @@ function flagNumber(n) {
 }
 
 // ---- Ball, aim and confetti ----
-const ballTex = paper('#ffd23f', (g) => {
+// A real golf ball: white, dimpled, with the red line golfers draw on to aim by
+const ballTex = paper('#fbfbf7', (g) => {
   g.fillStyle = '#e8402a';
-  g.fillRect(0, 104, 256, 48);
-  g.fillStyle = '#fff';
-  g.fillRect(0, 96, 256, 8);
-  g.fillRect(0, 152, 256, 8);
+  g.fillRect(0, 122, 256, 12);
 });
+const dimples = paper('#ffffff', (g) => {
+  for (let y = 0; y < 14; y++)
+    for (let x = 0; x < 26; x++) {
+      g.fillStyle = '#6a6a6a';
+      g.beginPath();
+      g.ellipse(((x + (y % 2) / 2) * 256) / 26 + 5, ((y + 0.5) * 256) / 14, 3.2, 5.6, 0, 0, 7);
+      g.fill();
+    }
+});
+dimples.colorSpace = THREE.NoColorSpace;
 export const ballMesh = new THREE.Mesh(
   new THREE.SphereGeometry(BALL, 28, 18),
   new THREE.MeshStandardMaterial({
     map: ballTex,
+    bumpMap: dimples,
+    bumpScale: 2.2,
     roughness: 0.25,
     emissive: '#fff',
     emissiveMap: ballTex,
@@ -1119,6 +1177,42 @@ export function showRoom(room) {
   root.add(roomGroup);
 }
 
+// In a practice room, furniture between the camera and the ball turns see-through
+const look = new THREE.Raycaster(),
+  aim = new THREE.Vector3();
+export function clearView(target, on) {
+  aim.subVectors(target, camera.position);
+  look.set(camera.position, aim.clone().normalize());
+  look.far = aim.length() - 0.06;
+  for (const g of pieces) {
+    const k = on && look.intersectObject(g, true).length ? 0.22 : 1;
+    for (const m of g.children) {
+      const q = m.material;
+      q.opacity += (k - q.opacity) * 0.2;
+      q.transparent = q.opacity < 0.98;
+      q.depthWrite = !q.transparent;
+    }
+  }
+}
+
+// In a practice room, furniture between the camera and the ball turns see-through
+const look = new THREE.Raycaster(),
+  aim = new THREE.Vector3();
+export function clearView(target, on) {
+  aim.subVectors(target, camera.position);
+  look.set(camera.position, aim.clone().normalize());
+  look.far = aim.length() - 0.06;
+  for (const g of pieces) {
+    const k = on && look.intersectObject(g, true).length ? 0.22 : 1;
+    for (const m of g.children) {
+      const q = m.material;
+      q.opacity += (k - q.opacity) * 0.2;
+      q.transparent = q.opacity < 0.98;
+      q.depthWrite = !q.transparent;
+    }
+  }
+}
+
 // ---- AR helpers: the live map while scanning, and stand-ins that let real furniture hide the ball ----
 const dot = new THREE.InstancedMesh(
     new THREE.CircleGeometry(CELL * 0.36, 7).rotateX(-Math.PI / 2),
@@ -1152,6 +1246,15 @@ const rings = Array.from({ length: 6 }, () => {
   root.add(m);
   return m;
 });
+// In AR, the course drops its shadow on the real floor
+const shade = new THREE.Mesh(
+  new THREE.PlaneGeometry(12, 12).rotateX(-Math.PI / 2),
+  new THREE.ShadowMaterial({ opacity: 0.3, depthWrite: false }),
+);
+shade.position.y = 0.002;
+shade.receiveShadow = true;
+shade.visible = false;
+root.add(shade);
 export const reticle = new THREE.Mesh(
   new THREE.RingGeometry(0.1, 0.13, 40).rotateX(-Math.PI / 2),
   new THREE.MeshBasicMaterial({ color: '#ffd23f' }),
@@ -1181,7 +1284,7 @@ export function showScan(map) {
 const heights = new Float32Array(N * N); // what the stand-ins cover
 let hidden = 0;
 export function hideBehind(R) {
-  blocks.visible = !!R;
+  blocks.visible = shade.visible = !!R;
   heights.fill(0);
   hidden = 0;
   if (!R) return;

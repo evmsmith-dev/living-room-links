@@ -10,6 +10,9 @@ Augmented reality mini golf that turns any room into a course. It maps your floo
 | A gap between two things | A gate in the gap |
 | Something to go around | A course that bends around it |
 | A coffee table or other low top | A tee on top, with a drop to the floor |
+| A book or stack of books | A low ramp and a jump |
+| A box or footstool | A bigger jump, or an island to play around |
+| A couch or low table | A ramp up to a cup on top |
 | A staircase | A tee a few steps up, so the ball tumbles down to the floor |
 | A rug | A different surface where the rug is |
 | The side of a sofa or wall | A run beside it, guarded by a robot vacuum |
@@ -20,13 +23,15 @@ Augmented reality mini golf that turns any room into a course. It maps your floo
 
 Colours nearby pick the surface. Brown makes slow sand, red makes fast lava, blue makes a river that flows to the cup, green makes a bumpy meadow, dark makes space where the cup pulls the ball in, and pale makes slippery ice.
 
+Did the scan miss something, such as a single thin book? Tap it on the screen while scanning and the course will use it.
+
 Moved something? Tap **Scan again** and the holes you have left are redesigned.
 
 Longer courses in simple rooms add extra holes, such as a zigzag or a double gate. A very small room may have fewer different holes than you asked for.
 
 ## How the ball behaves
 
-Rolling, drops and steps follow real gravity and friction. Hitting a rail costs the ball about half its speed, and real furniture takes a little more. A fast or glancing putt runs over the cup. Mushrooms and lava rails are bouncier than real life on purpose.
+Rolling, drops and steps follow real gravity and friction. Hitting a rail costs the ball about half its speed, and real furniture takes a little more. A fast or glancing putt runs over the cup. A rolling ball always stays on the course, but a ball flying off a ramp can clear the rails. That's out of bounds: one extra stroke, played again from the same spot. Mushrooms and lava rails are bouncier than real life on purpose.
 
 ## Play
 
@@ -64,6 +69,7 @@ Every change to `main` runs the tests. The site updates only if they pass. In th
 
 - `js/room-map.js`: the map of floor, furniture, heights and colours
 - `js/course.js`: designs the holes from that map
+- `js/objects.js`: picks out books, boxes and footstools
 - `js/stairs.js`: recognises a staircase
 - `js/physics.js`: how the ball rolls, bounces and drops
 - `js/ar.js`: depth, light, colour and floor tracking

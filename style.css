@@ -1,4 +1,4 @@
-/* Painted plywood signs and a paper scorecard, over the course itself */
+/* Quiet cobalt panels over the course, with the look of a printed scorecard */
 @font-face {
   font-family: 'Bowlby One';
   src: url(fonts/bowlby.woff2) format('woff2');
@@ -82,7 +82,7 @@ button {
   min-height: 48px;
   padding: 10px 18px;
   border: 0;
-  border-radius: 6px;
+  border-radius: 12px;
   cursor: pointer;
   touch-action: manipulation;
 }
@@ -111,6 +111,15 @@ button:focus-visible {
   box-shadow: 0 3px 0 #14205033;
 }
 
+svg {
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
 #start {
   position: absolute;
   inset: 0;
@@ -118,41 +127,70 @@ button:focus-visible {
   flex-direction: column;
   justify-content: space-between;
   align-items: center;
-  gap: 16px;
-  padding: 24px 0 0;
   pointer-events: none;
 }
 #start > * {
-  pointer-events: auto;
+  width: 100%;
+}
+.title {
+  padding: 30px 22px 70px;
+  background: linear-gradient(#14297cf2, #1f3fb8d9 55%, #1f3fb800);
+  color: var(--chalk);
+}
+.title > * {
+  max-width: 560px;
+  margin-inline: auto;
 }
 h1 {
-  font-size: clamp(38px, 11.5vw, 60px);
-  line-height: 0.98;
-  color: var(--chalk);
-  background: var(--cobalt);
-  padding: 20px 30px 22px 26px;
-  max-width: 8.4em;
-  rotate: -2deg;
-  /* a sign that points down at the course */
-  clip-path: polygon(0 0, 100% 0, 100% 86%, 58% 86%, 50% 100%, 42% 86%, 0 86%);
-  padding-bottom: 46px;
+  font-size: clamp(36px, 10.6vw, 58px);
+  line-height: 1;
+  text-wrap: balance;
+}
+.title p {
+  margin-top: 10px;
+  max-width: 560px;
+  font-size: 18px;
 }
 .board {
-  width: 100%;
-  max-width: 560px;
+  pointer-events: auto;
+  max-width: 600px;
   background: var(--cobalt);
   color: var(--chalk);
-  padding: 20px 20px 24px;
+  padding: 20px 20px 14px;
+  border-radius: 22px 22px 0 0;
+  box-shadow: 0 -10px 40px #0d1c5a55;
   display: grid;
   gap: 12px;
 }
 .board h2 {
-  font-size: 19px;
-  margin-top: 4px;
+  font:
+    700 17px/1.2 Karla,
+    sans-serif;
+  margin-top: 6px;
 }
 .small {
   font-size: 15px;
   color: #dbe3ff;
+}
+.go svg {
+  vertical-align: middle;
+  margin: -3px 10px 0 0;
+}
+.board .go {
+  min-height: 58px;
+  font-size: 19px;
+}
+footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  min-height: 32px;
+  font-size: 14px;
+  color: #c3cffb;
+}
+footer .text {
+  padding: 4px 0;
+  min-height: 44px;
 }
 #updateBox {
   display: flex;
@@ -171,9 +209,11 @@ h1 {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   background: var(--deep);
-  border-radius: 6px;
+  border-radius: 14px;
+  padding: 4px;
 }
 #count button {
+  border-radius: 10px;
   background: none;
   color: var(--chalk);
   padding: 8px 4px;
@@ -184,21 +224,34 @@ h1 {
 }
 #rooms {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
 }
 #rooms button {
-  padding: 10px 4px;
-  font-size: 16px;
+  box-shadow: none;
+  padding: 0;
+  background: none;
+  color: var(--chalk);
+  font-size: 14px;
+}
+#rooms canvas {
+  position: static;
+  display: block;
+  height: auto;
+  aspect-ratio: 1.1;
+  border-radius: 10px;
+  margin-bottom: 6px;
 }
 
 .tip {
-  background: var(--chalk);
-  padding: 11px 15px;
-  border-radius: 6px;
+  background: #fdfdf8f5;
+  padding: 13px 18px;
+  border-radius: 14px;
   max-width: 440px;
   text-align: center;
+  text-wrap: pretty;
   pointer-events: none;
+  box-shadow: 0 4px 18px #0d1c5a33;
 }
 .tip:empty {
   display: none;
@@ -285,32 +338,169 @@ h1 {
 }
 header {
   width: 100%;
-  max-width: 720px;
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 8px;
-  margin-bottom: auto;
+  max-width: 560px;
 }
-.plate {
-  background: var(--cobalt);
-  color: var(--chalk);
-  padding: 8px 14px;
-  border-radius: 6px;
+.score-bar {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
+  background: var(--cobalt);
+  color: var(--chalk);
+  padding: 9px 16px 9px 9px;
+  border-radius: 14px;
+  box-shadow: 0 4px 18px #0d1c5a40;
 }
-.plate b {
+.score-bar b {
   font:
-    400 26px/1 'Bowlby One',
+    400 24px/1 'Bowlby One',
     Impact,
     sans-serif;
-  color: var(--ball);
 }
-.plate span {
+#holeNo {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  background: var(--ball);
+  color: var(--ink);
+  border-radius: 10px;
+}
+.names {
+  flex: 1;
+  display: grid;
   font-weight: 700;
   line-height: 1.2;
+}
+.score-bar small {
+  font-size: 14px;
+  font-weight: 400;
+  color: #dbe3ff;
+}
+.count {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+}
+#dots {
+  list-style: none;
+  margin: 8px 4px 0;
+  padding: 0;
+  display: flex;
+  gap: 5px;
+}
+#dots li {
+  flex: 1;
+  height: 5px;
+  border-radius: 3px;
+  background: #fdfdf8b3;
+}
+#dots .past {
+  background: var(--cobalt);
+}
+#dots .now {
+  background: var(--ball);
+}
+nav {
+  align-self: flex-end;
+  display: grid;
+  gap: 10px;
+  margin-top: 14px;
+}
+.round {
+  pointer-events: auto;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #fdfdf8f2;
+  color: var(--cobalt);
+  box-shadow: 0 3px 12px #0d1c5a33;
+}
+.foot {
+  margin-top: auto;
+  width: 100%;
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+}
+.foot button {
+  pointer-events: auto;
+}
+.foot .go {
+  width: 100%;
+  max-width: 440px;
+}
+#power {
+  width: 100%;
+  max-width: 440px;
+  display: grid;
+  grid-template-columns: auto 1fr 3.4em;
+  align-items: center;
+  gap: 12px;
+  background: var(--cobalt);
+  color: var(--chalk);
+  padding: 13px 16px;
+  border-radius: 14px;
+  font-weight: 700;
+}
+#power i {
+  height: 10px;
+  border-radius: 5px;
+  background: var(--deep);
+  overflow: hidden;
+}
+#power u {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, var(--ball), var(--flag)) left / 100cqw 100%;
+}
+#power b {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+#intro {
+  position: absolute;
+  inset: 30% 0 auto;
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  text-align: center;
+  color: var(--chalk);
+  text-shadow: 0 2px 18px #0d1c5acc;
+  opacity: 0;
+}
+#intro.show {
+  animation: intro 2.2s both;
+}
+#intro small,
+#intro span {
+  font-size: 19px;
+  font-weight: 700;
+}
+#intro b {
+  font:
+    400 40px/1.05 'Bowlby One',
+    Impact,
+    sans-serif;
+  padding-inline: 68px;
+  text-wrap: balance;
+}
+@keyframes intro {
+  0% {
+    opacity: 0;
+    scale: 0.94;
+  }
+  14%,
+  72% {
+    opacity: 1;
+    scale: 1;
+  }
+  100% {
+    opacity: 0;
+  }
 }
 
 .sheet {
@@ -325,27 +515,8 @@ header {
   padding: 24px 20px 22px;
   display: grid;
   gap: 12px;
-  /* torn off a scorecard pad */
-  clip-path: polygon(
-    0 8px,
-    4% 2px,
-    9% 7px,
-    15% 1px,
-    22% 6px,
-    29% 2px,
-    37% 7px,
-    45% 1px,
-    53% 6px,
-    61% 2px,
-    68% 7px,
-    76% 1px,
-    84% 6px,
-    91% 2px,
-    96% 7px,
-    100% 3px,
-    100% 100%,
-    0 100%
-  );
+  border-radius: 22px 22px 0 0;
+  box-shadow: 0 -10px 40px #0d1c5a44;
 }
 table {
   border-collapse: collapse;
@@ -372,27 +543,53 @@ td:last-child {
     sans-serif;
   color: var(--cobalt);
 }
+td i {
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  font-style: normal;
+}
+/* As on a real scorecard: a circle for under par, a square for over */
+td .under {
+  border: 2px solid #c9301b;
+  border-radius: 50%;
+  color: #c9301b;
+}
+td .over {
+  border: 2px solid var(--cobalt);
+}
+#soFar:empty {
+  display: none;
+}
+#soFar {
+  color: #4b557a;
+}
 tr.total td {
   border-top: 3px solid var(--cobalt);
   font-weight: 700;
 }
-@media (min-height: 820px) {
-  #start {
-    padding-top: 48px;
+@media (max-height: 700px) {
+  .title {
+    padding-top: 18px;
+  }
+  #rooms canvas {
+    aspect-ratio: 1.6;
   }
 }
 @media (max-height: 520px) {
   #start {
     flex-direction: row;
-    padding: 0;
   }
-  h1 {
-    margin: auto;
-    font-size: 38px;
+  .title {
+    align-self: flex-start;
+    background: none;
+    text-shadow: 0 2px 14px #0d1c5a;
   }
   .board {
     height: 100%;
-    max-width: 50%;
+    max-width: 52%;
+    border-radius: 0;
     align-content: center;
     overflow-y: auto;
   }
@@ -400,5 +597,6 @@ tr.total td {
 @media (prefers-reduced-motion: reduce) {
   * {
     transition: none !important;
+    animation: none !important;
   }
 }

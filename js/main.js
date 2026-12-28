@@ -35,8 +35,24 @@ function screen(name) {
   for (const s of ['start', 'scan', 'play', 'done', 'card'])
     $(s).hidden = !(s === name || (s === 'play' && name === 'move'));
 }
+const ICONS = {
+  move: 'M4 11V8a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3v3M4 11a2 2 0 0 1 2 2v2h12v-2a2 2 0 1 1 3 1.7V19H3v-4.300A2 2 0 0 1 4 11zM6 19v2M18 19v2',
+  scan: 'M7 3H4a1 1 0 0 0-1 1v3M17 3h3a1 1 0 0 1 1 1v3M7 21H4a1 1 0 0 1-1-1v-3M17 21h3a1 1 0 0 0 1-1v-3M3 12h18',
+  lampOn:
+    'M9 18h6M10 21h4M12 3a6 6 0 0 0-3.600 10.800c.700.600 1.100 1.300 1.100 2.200h5c0-.900.400-1.600 1.100-2.200A6 6 0 0 0 12 3z',
+  lampOff:
+    'M9 18h6M10 21h4M8 5.500a6 6 0 0 0 .400 8.300c.700.600 1.100 1.300 1.100 2.200h5M17 12.200A6 6 0 0 0 10.500 3.200M4 4l16 16',
+  loud: 'M4 9.500v5h3.500L12 18.500v-13L7.500 9.500zM15.500 9a4 4 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11',
+  quiet: 'M4 9.500v5h3.500L12 18.500v-13L7.500 9.500zM16 9.500l5 5M21 9.500l-5 5',
+};
+// An icon button still says its name to screen readers, and on a long press
+function icon(id, name, label) {
+  const b = $(id);
+  b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[name]}"/></svg>`;
+  b.ariaLabel = b.title = label;
+}
 let tipT;
-function tip(text, ms = 0) {
+function tip(text, ms = Math.max(5000, text.length * 75)) {
   $('tip').textContent = text;
   clearTimeout(tipT);
   if (ms) tipT = setTimeout(() => ($('tip').textContent = ''), ms);
@@ -55,7 +71,7 @@ function startHole(i) {
   S.aim = null;
   S.keys.on = false;
   S.ball = newBall(h);
-  cam.el = h.stairs ? 1.25 : 0.85; // look over the step behind the ball
+  cam.el = h.stairs ? 1.25 : h.lift ? 0.6 : 0.85; // look over the step behind the ball
   W.aimArrow(S.ball, null);
   W.showHole(h, S.R);
   faceCup();
@@ -64,7 +80,23 @@ function startHole(i) {
   $('holeNo').textContent = S.at + 1;
   $('holeName').textContent = h.name;
   $('par').textContent = `Par ${h.par}`;
-  $('change').textContent = S.eyes ? 'Scan again' : 'Move furniture';
+  icon('change', S.eyes ? 'scan' : 'move', S.eyes ? 'Scan again' : 'Move furniture');
+  $('change').hidden = $('playThis').hidden = false;
+  $('playThis').hidden = true;
+  $('dots').replaceChildren(
+    ...Array.from({ length: Math.max(S.holes.length, S.at + 1) }, (_, k) => {
+      const li = document.createElement('li');
+      li.className = k < S.at ? 'past' : k === S.at ? 'now' : '';
+      return li;
+    }),
+  );
+  const [a, b, c] = $('intro').children;
+  a.textContent = `Hole ${S.at + 1}`;
+  b.textContent = h.name;
+  c.textContent = `Par ${h.par}`;
+  $('intro').classList.remove('show');
+  void $('intro').offsetWidth; // start the animation again
+  $('intro').classList.add('show');
   $('lamp').hidden = !!S.eyes;
   $('skip').hidden = true;
   score();
@@ -108,7 +140,10 @@ const WORLD = [
   (c) => `${c ? 'Something dark nearby' : 'This one'} made deep space. The cup pulls the ball in.`,
   (c) => `${c ? 'Something pale nearby' : 'This one'} made ice, so putt gently.`,
 ];
-const score = () => ($('strokes').textContent = S.strokes);
+const score = () => {
+  $('strokes').textContent = S.strokes;
+  $('strokeWord').textContent = S.strokes === 1 ? 'putt' : 'putts';
+};
 function faceCup() {
   const h = S.holes[S.at],
     b = S.ball,
@@ -143,7 +178,7 @@ function buildRoom() {
   return design();
 }
 function lampLabel() {
-  $('lamp').textContent = W.things.night ? 'Lights off' : 'Lights on';
+  icon('lamp', W.things.night ? 'lampOff' : 'lampOn', W.things.night ? 'Lights off' : 'Lights on');
   $('lamp').ariaPressed = !W.things.night;
 }
 function menu() {
@@ -461,10 +496,42 @@ $('count').onclick = (e) => {
     // not remembered, but still chosen
   }
 };
+// A little floor plan of each practice room
+function plan(r) {
+  const c = document.createElement('canvas'),
+    [w, d] = r.size,
+    g = c.getContext('2d');
+  c.width = 220;
+  c.height = 200;
+  g.fillStyle = r.wall;
+  g.fillRect(0, 0, 220, 200);
+  g.translate(110, 100);
+  const k = 176 / Math.max(w, d);
+  g.scale(k, k);
+  g.fillStyle = r.floor;
+  g.fillRect(-w / 2, -d / 2, w, d);
+  for (const [x, z, rw, rd, q] of r.rugs) {
+    g.fillStyle = q;
+    g.fillRect(x - rw / 2, z - rd / 2, rw, rd);
+  }
+  for (const [x, z, a, boxes] of r.things) {
+    g.save();
+    g.translate(x, z);
+    g.rotate(-a);
+    for (const [bx, bz, bw, bd, , , q] of [...boxes].sort((p, o) => p[5] - o[5])) {
+      g.fillStyle = q;
+      g.beginPath();
+      g.roundRect(bx - bw / 2, bz - bd / 2, bw, bd, 0.05);
+      g.fill();
+    }
+    g.restore();
+  }
+  return c;
+}
 ROOMS.forEach((r, i) => {
   const b = document.createElement('button');
   b.className = 'plain';
-  b.textContent = r.name;
+  b.append(plan(r), r.name);
   b.onclick = () => playRoom(i);
   $('rooms').append(b);
 });
@@ -475,7 +542,6 @@ $('lamp').onclick = () => {
   if (W.things.night) tip('In the dark, fireflies show the way to the cup.', 5000);
 };
 $('change').onclick = () => {
-  if (S.phase === 'move') return startHole(S.scores.length);
   if (S.eyes) {
     W.clearHole();
     W.hideBehind(null);
@@ -490,9 +556,32 @@ $('change').onclick = () => {
   S.aim = null;
   W.aimArrow(S.ball, null);
   screen('move');
-  $('change').textContent = 'Play this';
+  $('change').hidden = true;
+  $('playThis').hidden = false;
   $('skip').hidden = true;
-  tip('Drag any piece of furniture. The course redesigns itself around it.');
+  tip('Drag any piece of furniture. The course redesigns itself around it.', 0);
+};
+$('playThis').onclick = () => startHole(S.scores.length);
+let quiet = false;
+try {
+  quiet = localStorage.getItem('links-quiet') === '1';
+} catch {
+  // sound stays on
+}
+const setSound = () => {
+  sound.mute(quiet);
+  icon('sound', quiet ? 'quiet' : 'loud', quiet ? 'Sound is off' : 'Sound is on');
+};
+setSound();
+$('sound').onclick = () => {
+  quiet = !quiet;
+  setSound();
+  sound.blip(8);
+  try {
+    localStorage.setItem('links-quiet', quiet ? '1' : '0');
+  } catch {
+    // not remembered
+  }
 };
 $('skip').onclick = () => finish(true);
 $('quit').onclick = () => (S.eyes ? leaveAR() : menu());
@@ -531,6 +620,13 @@ function finish(skipped) {
   $('doneText').textContent = skipped
     ? `Scored as ${S.strokes}.`
     : `${S.strokes} ${S.strokes === 1 ? 'putt' : 'putts'} on a par ${h.par}.`;
+  const plus = S.scores.reduce((a, s) => a + s.strokes - s.par, 0);
+  $('soFar').textContent =
+    S.scores.length > 1
+      ? plus
+        ? `${Math.abs(plus)} ${plus < 0 ? 'under' : 'over'} par so far`
+        : 'Level par so far'
+      : '';
   $('next').textContent = S.scores.length >= S.holes.length ? 'See the scorecard' : 'Next hole';
   setTimeout(
     () => {
@@ -550,9 +646,14 @@ function card() {
         const tr = document.createElement('tr');
         if (i === all.length - 1) tr.className = 'total';
         tr.append(
-          ...r.map((c) => {
+          ...r.map((c, k) => {
             const td = document.createElement('td');
-            td.textContent = c;
+            if (k === 3 && i < all.length - 1) {
+              const mark = document.createElement('i');
+              mark.textContent = c;
+              mark.className = c < r[2] ? 'under' : c > r[2] ? 'over' : '';
+              td.append(mark);
+            } else td.textContent = c;
             return td;
           }),
         );
@@ -562,6 +663,18 @@ function card() {
   );
   $('home').textContent = S.eyes ? 'Leave AR' : 'Pick another room';
   screen('card');
+}
+
+// While aiming, the power bar takes the place of the message
+let barAt = -1;
+function powerBar() {
+  const p = S.phase === 'aim' && S.aim ? Math.round(S.aim.power * 100) : -1;
+  if (p === barAt) return;
+  barAt = p;
+  $('power').hidden = p < 0;
+  $('tip').hidden = p >= 0;
+  $('power').children[1].firstElementChild.style.width = `${p}%`;
+  $('power').children[2].textContent = `${p}%`;
 }
 
 // ---- Every frame ----
@@ -639,7 +752,10 @@ export function tick(ms, frame) {
       if (S.phase === 'aim')
         tip(S.eyes.night ? 'The room got dark, so the fireflies came out.' : 'The lights are back on.', 5000);
     }
-  } else if (!S.eyes) placeCamera(dt);
+  } else if (!S.eyes) {
+    placeCamera(dt);
+    W.clearView(W.ballMesh.position, S.phase === 'aim' || S.phase === 'roll');
+  }
   const b = S.ball,
     h = S.holes[S.at];
   if (S.phase === 'aim' || S.phase === 'roll') {
@@ -685,6 +801,7 @@ export function tick(ms, frame) {
   S.lostAt = S.eyes?.lost && S.phase !== 'find' ? S.lostAt || t : 0;
   $('lost').hidden = !(S.lostAt && t - S.lostAt > 0.7);
   findBall(playing && $('lost').hidden);
+  powerBar();
   W.renderer.render(W.scene, W.camera);
 }
 // Phones sometimes take the graphics away when memory runs low. Rebuild the hole when they come back.
