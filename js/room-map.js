@@ -162,7 +162,12 @@ export class RoomMap {
     } else if (y > 0.09 + slack && y < 2.2) {
       this.thing[i] = Math.min(12, this.thing[i] + 1);
       this.floor[i] = Math.max(0, this.floor[i] - 1);
-      this.tall[i] = this.tall[i] ? Math.max(this.tall[i] * 0.98 + y * 0.02, Math.min(y, this.tall[i] + 0.12)) : y;
+      // Lean toward the higher readings, since a phone also catches the sides of things, but never let one odd
+      // reading decide. Readings from close up count for more, because they're much steadier.
+      const trust = 1 / (1 + (slack / 0.02) ** 2),
+        up = y > this.tall[i];
+      this.tall[i] =
+        this.thing[i] > 1 ? this.tall[i] + (y - this.tall[i]) * (up ? 0.2 : 0.05) * trust : Math.max(y, this.tall[i]);
       if (rgb) this.ink(i, rgb, 'tr', 'tg', 'tb', 'tinked');
     }
   }

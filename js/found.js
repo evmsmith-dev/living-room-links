@@ -100,11 +100,14 @@ function guess(cells, R) {
     backed = q(0.95) - q(0.35) > 0.17 && q(0.95) > 0.6 && q(0.35) < 0.7;
   let kind;
   if (q(0.8) >= 1.2) kind = size < 0.15 ? 'lamp' : 'shelf';
-  else if (size > 5 || (h > 0.95 && !backed && size > 0.8)) kind = 'furniture';
+  else if (size > 5) kind = 'furniture';
+  // a table with its chairs reads as one mass, a bit higher than the table top
+  else if (h > 0.95 && !backed && size > 0.8) kind = q(0.5) < 1.2 ? 'table' : 'furniture';
   else if (h > 0.95 && !backed) kind = 'shelf';
   else if (h < 0.1) kind = size < 0.02 ? 'toy' : 'book';
   else if (backed) kind = size > 0.75 ? 'couch' : 'chair';
-  else if (size > 2.1 && h < 0.75) kind = 'bed';
+  // a bed is level, and a big uneven patch is a pile of boxes or the like
+  else if (size > 2.1 && h < 0.75) kind = q(0.85) - q(0.15) > 0.14 ? 'box' : 'bed';
   else if (size > 0.26) kind = 'table';
   else if (h > 0.62) kind = 'table';
   else if (h > 0.3 && size > 0.09) kind = 'footstool';
