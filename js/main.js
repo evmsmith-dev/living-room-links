@@ -5,7 +5,7 @@ import * as builder from './builder.js';
 import { NAMES, thingAt } from './found.js';
 import { pack } from './report.js';
 import { ROOMS, copyRoom, mapRoom } from './rooms.js';
-import { newBall, putt, roll, wake, rescue } from './physics.js';
+import { newBall, putt, roll, rattle, wake, rescue } from './physics.js';
 import * as W from './world.js';
 import { canAR, startAR } from './ar.js';
 import * as sound from './sound.js';
@@ -1448,13 +1448,15 @@ export function tick(ms, frame) {
           !W.calm && c < 0.2 && v > 0.1 && v < 1.4 && !b.air && b.vx * (h.cup[0] - b.x) + b.vz * (h.cup[1] - b.z) > 0;
       S.pace = (S.pace ?? 1) + ((tense ? 0.4 : 1) - (S.pace ?? 1)) * Math.min(1, dt * 14);
       roll(h, b, dt * S.pace, t);
-      sound.rolling(b.moving && !b.air ? v : 0, surfaceAt(h, b.x, b.z));
+      sound.rolling(b.moving && !b.air && !b.over ? v : 0, surfaceAt(h, b.x, b.z));
       // the longest flight wins a prize at the end of a party
       S.flight = b.air ? (S.flight || 0) + dt * S.pace : 0;
       if (S.party) S.party.stats[me()].air = Math.max(S.party.stats[me()].air, S.flight);
       if (b.hit > 0.15) sound.knock(b.hit, b.hitReal || (wasAir && !b.air));
       b.hit = 0;
       b.hitReal = false;
+      if (b.rim > 0.15) sound.rim(b.rim);
+      b.rim = 0;
     }
     if (S.phase === 'roll' && !b.moving) {
       sound.rolling(0, 0);
@@ -1468,12 +1470,26 @@ export function tick(ms, frame) {
           sound.oops();
           tip('Out of bounds! That costs one extra stroke. Try again from the same spot.', 5000);
         }
+        const missed = b.popped;
         S.phase = 'aim';
         faceCup();
         if (S.party) partyRest();
         else $('skip').hidden = S.strokes < 8;
+        if (missed && !b.out)
+          tip(
+            missed > 0.3 ? 'Too fast! It popped out of the cup.' : 'So close! It ran over the edge of the cup.',
+            3500,
+          );
       }
     }
+  }
+  if (b?.in) {
+    rattle(h, b, dt);
+    if (b.tap && t - (S.tapped || 0) > 0.045) {
+      S.tapped = t;
+      sound.tap(b.tap);
+    }
+    b.tap = 0;
   }
   W.updateWorld(dt, t, S.phase === 'menu' ? null : b);
   if (b) {

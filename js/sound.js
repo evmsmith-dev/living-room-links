@@ -127,24 +127,25 @@ export function rolling(speed, surface) {
   roller.gain.gain.setTargetAtTime(k * 0.22, t, 0.04);
   roller.f.frequency.setTargetAtTime(GRAIN[surface] * (0.5 + k), t, 0.05);
 }
-// Down the cup: over the lip, a rattle round the plastic, then quiet
+// Down the cup: a hollow plop. The knocks inside come from the ball itself, through tap.
 export function drop() {
   rolling(0, 0);
-  let t = 0.05;
-  for (const [f, vol, gap] of [
-    [760, 0.5, 0.085],
-    [610, 0.62, 0.07],
-    [700, 0.36, 0.055],
-    [590, 0.24, 0.045],
-    [650, 0.14, 0.038],
-    [610, 0.08, 0],
-  ]) {
-    burst(f * 2.4, 4, t, 0.035, vol);
-    tone(f, t, 0.08, vol * 0.2, 'sine', 0.92);
-    t += gap;
-  }
-  tone(150, 0.12, 0.16, 0.16, 'sine', 0.7);
-  buzz([25, 45, 20, 35, 15]);
+  tone(150, 0.02, 0.16, 0.18, 'sine', 0.7);
+  buzz([25, 45, 20]);
+}
+export function tap(v) {
+  const k = Math.min(1, v / 1.2),
+    f = 600 + Math.random() * 160;
+  burst(f * 2.4, 4, 0, 0.035, 0.12 + k * 0.5);
+  tone(f, 0, 0.08, 0.02 + k * 0.1, 'sine', 0.92);
+}
+// The cup's rim: a bright, hollow clack
+export function rim(v) {
+  const k = Math.min(1, v / 2);
+  burst(2300, 3, 0, 0.03, 0.25 + k * 0.6);
+  tone(980, 0, 0.09, 0.05 + k * 0.14, 'sine', 0.9);
+  tone(2450, 0, 0.05, 0.02 + k * 0.04, 'sine');
+  buzz(12 + k * 25);
 }
 // A wooden marimba bar
 const bar = (f, at, vol) => {

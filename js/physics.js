@@ -5,7 +5,8 @@ import { onStairs, stepHeight } from './stairs.js';
 //                    sand  lava  river meadow space ice
 export const DRAG = [1.15, 0.36, 0.5, 0.55, 0.5, 0.2];
 export const TOP = 3.1;
-const STEP = 1 / 240;
+const STEP = 1 / 240,
+  RIM = 1;
 
 export const onDeck = (h, x, z) => !!h.plat && field(h, h.plat, x, z) > 0;
 // Meadows roll gently, and flatten out near the cup
@@ -63,6 +64,8 @@ export function newBall(h) {
     out: false, // flew off the course
     rise: 0,
     top: h.power || TOP,
+    over: false, // crossing the cup
+    popped: 0, // crossed the cup on this putt without dropping
     from: [x, z],
   };
 }
@@ -75,6 +78,8 @@ export function putt(b, dx, dz, power) {
     age: 0,
     out: false,
     air: false,
+    over: false,
+    popped: 0,
     rise: 0,
     from: [b.x, b.z],
     fromY: b.y,
@@ -143,17 +148,100 @@ function stray(h, b) {
     b.moving = false;
   }
 }
+// ---- The cup ----
+// There is no floor over the cup, so the ball falls as it crosses. Slow balls drop below the rim and are in.
+// Faster ones strike the far rim: head on they pop up, and off centre they curl round it and leave another way.
+const DEEP = 0.1;
+function overCup(h, b, level) {
+  const dx = b.x - h.cup[0],
+    dz = b.z - h.cup[1],
+    c = Math.hypot(dx, dz) || 1e-6,
+    nx = dx / c,
+    nz = dz / c,
+    gap = h.cupR - c, // from the middle of the ball to the rim, or to the cup's side
+    out = b.vx * nx + b.vz * nz;
+  b.vy -= 9.8 * STEP;
+  b.y += b.vy * STEP;
+  const up = b.y + BALL - level; // how far the middle of the ball is above the rim
+  if (up > 0) {
+    const e = Math.hypot(gap, up);
+    if (e >= BALL) return;
+    const a = -gap / e,
+      k = up / e,
+      v = out * a + b.vy * k;
+    if (v < 0) {
+      // The rim gives a little, so it takes some of the hit and the ball doesn't leap too high
+      b.vx -= nx * a * v * RIM;
+      b.vz -= nz * a * v * RIM;
+      b.vy -= k * v * RIM;
+      if (out > 0.5) b.rim = Math.max(b.rim || 0, -v);
+    }
+    b.y += k * (BALL - e);
+    b.x += nx * a * (BALL - e);
+    b.z += nz * a * (BALL - e);
+    return;
+  }
+  // Below the rim it can't get out. It knocks round the inside until it settles.
+  b.in = true;
+  b.cup = level;
+  if (gap < BALL) {
+    b.x -= nx * (BALL - gap);
+    b.z -= nz * (BALL - gap);
+    if (out > 0) {
+      b.vx -= nx * out * 1.45;
+      b.vz -= nz * out * 1.45;
+      if (out > 0.12) b.tap = Math.max(b.tap || 0, out);
+    }
+  }
+  if (b.y < level - DEEP) {
+    b.y = level - DEEP;
+    if (b.vy < -0.25) b.tap = Math.max(b.tap || 0, -b.vy);
+    b.vy = b.vy < -0.25 ? b.vy * -0.38 : 0;
+    b.vx *= 0.9;
+    b.vz *= 0.9;
+  }
+}
+// Keeps a holed ball moving inside the cup, for show. The putt is already over.
+export function rattle(h, b, dt) {
+  b.left = Math.min(0.1, (b.left || 0) + dt);
+  for (; b.left > STEP; b.left -= STEP) {
+    overCup(h, b, b.cup);
+    b.vx *= 0.996;
+    b.vz *= 0.996;
+    b.x += b.vx * STEP;
+    b.z += b.vz * STEP;
+  }
+}
 function step(h, b, t) {
   if (b.out) return stray(h, b);
   const surf = surfaceAt(h, b.x, b.z),
     over = field(h, h.d, b.x, b.z) < 0,
     floor = over ? h.land(b.x, b.z) : ground(h, b.x, b.z);
+  const inside = Math.hypot(b.x - h.cup[0], b.z - h.cup[1]) < h.cupR;
   let v = Math.hypot(b.vx, b.vz);
-  if (b.air || b.y > floor + 0.012) {
+  if (b.over && !inside) {
+    // It made it across, perhaps with a hop
+    b.over = false;
+    b.y = Math.max(b.y, floor);
+    b.air = b.vy > 0.12;
+    if (!b.air) b.vy = 0;
+    b.popped = Math.max(b.popped || 0, b.vy, 0.01);
+  }
+  if (inside && (b.over || b.y <= floor + 0.001)) {
+    if (!b.over) b.vy = Math.min(0, b.air ? b.vy : 0);
+    b.over = true;
+    b.air = false;
+    overCup(h, b, floor);
+    if (b.in) {
+      b.moving = b.over = false;
+      return;
+    }
+  } else if (b.air || b.y > floor + 0.012) {
     b.air = true;
     b.vy -= 9.8 * STEP;
     b.y += b.vy * STEP;
-    if (b.y <= floor) {
+    // over the cup there's nothing to land on
+    if (b.y <= floor && !inside) {
       b.y = floor;
       if (over) {
         b.out = true;
@@ -239,28 +327,16 @@ function step(h, b, t) {
     const drag = Math.min(1, ((DRAG[surf] + v * 0.12) * STEP) / (v || 1));
     b.vx += ax * STEP - b.vx * drag;
     b.vz += az * STEP - b.vz * drag;
-    v = Math.hypot(b.vx, b.vz);
-    if (c < h.cupR * 0.92) {
-      // How far off centre is it, and is it slow enough to drop from there? Fast or glancing putts lip out.
-      const miss = Math.abs(b.vx * cz - b.vz * cx) / (v || 1);
-      if (v < 0.3 || v < 1.5 * Math.sqrt(Math.max(0, 1 - (miss / h.cupR) ** 2))) {
-        b.in = true;
-        b.cup = floor;
-        b.moving = false;
-        return;
-      }
-      b.vx *= 0.985;
-      b.vz *= 0.985;
-    }
   }
   b.x += b.vx * STEP;
   b.z += b.vz * STEP;
+  const y = b.over ? Math.max(b.y, floor) : b.y; // dipping into the cup doesn't count as low
   if (h.lift) {
     // The upright end of a jump is a wall to a ball coming back the other way
     const g = slope((x, z) => field(h, h.s, x, z), b.x, b.z, 0.03),
       l = Math.hypot(...g) || 1,
       way = b.vx * g[0] + b.vz * g[1] < 0 ? -1 : 1;
-    if (liftAt(h.lift, field(h, h.s, b.x, b.z) + way * BALL) - b.y > 0.025) {
+    if (liftAt(h.lift, field(h, h.s, b.x, b.z) + way * BALL) - y > 0.025) {
       b.x -= b.vx * STEP;
       b.z -= b.vz * STEP;
       bounce(b, (-way * g[0]) / l, (-way * g[1]) / l, 0.001, 0.5);
@@ -283,7 +359,7 @@ function step(h, b, t) {
     const real = field(h, h.real, b.x, b.z) < BALL + 0.02;
     if (bounce(b, g[0] / l, g[1] / l, BALL - e, REBOUND[surf] * (real ? 0.88 : 1)) > 0.25) b.hitReal = real;
   }
-  if (h.plat && b.y < h.deckH - BALL && field(h, h.plat, b.x, b.z) > -BALL) {
+  if (h.plat && y < h.deckH - BALL && field(h, h.plat, b.x, b.z) > -BALL) {
     const g = slope((x, z) => field(h, h.plat, x, z), b.x, b.z, 0.04),
       l = Math.hypot(...g) || 1;
     // Off the edge and falling: slide clear. Rolling back into the side: bounce.
@@ -296,7 +372,7 @@ function step(h, b, t) {
   if (h.stairs) {
     // The first step edge that is too high for the ball to pass
     const s = h.stairs,
-      k = Math.floor((b.y + 0.02) / s.rise),
+      k = Math.floor((y + 0.02) / s.rise),
       over = onStairs(s, b.x, b.z)[0] - k * s.run + BALL;
     if (k < s.steps && over > 0 && !bounce(b, -s.up[0], -s.up[1], over, 0.5)) {
       b.x -= s.up[0] * over;

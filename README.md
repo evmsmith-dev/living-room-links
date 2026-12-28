@@ -34,7 +34,7 @@ Longer courses in simple rooms add extra holes, such as a zigzag or a double gat
 
 ## How the ball behaves
 
-Rolling, drops and steps follow real gravity and friction. Hitting a rail costs the ball about half its speed, and real furniture takes a little more. A fast or glancing putt runs over the cup. A rolling ball always stays on the course, but a ball flying off a ramp can clear the rails. That's out of bounds: one extra stroke, played again from the same spot. Mushrooms and lava rails are bouncier than real life on purpose.
+Rolling, drops and steps follow real gravity and friction. Hitting a rail costs the ball about half its speed, and real furniture takes a little more. The cup is a real hole with a rim: slow putts drop, a fast one hits the back and pops up, and one near the edge curls round and leaves another way. A rolling ball always stays on the course, but a ball flying off a ramp can clear the rails. That's out of bounds: one extra stroke, played again from the same spot. Mushrooms and lava rails are bouncier than real life on purpose.
 
 ## Play
 

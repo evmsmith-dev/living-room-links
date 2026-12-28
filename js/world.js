@@ -420,6 +420,7 @@ export function clearHole() {
   shown.group.traverse((o) => o.isMesh && !o.userData.keep && o.geometry.dispose());
   shown = null;
 }
+let deepCup = false; // is the cup sunk into something solid?
 export function showHole(h, R) {
   clearHole();
   const group = new THREE.Group(),
@@ -701,12 +702,12 @@ export function showHole(h, R) {
   const cupY = ground(h, ...h.cup) + LIFT;
   const pit = new THREE.Mesh(
     new THREE.CylinderGeometry(h.cupR, h.cupR, 0.12, 28, 1, true),
-    new THREE.MeshStandardMaterial({ color: '#2c3344', side: THREE.BackSide }),
+    new THREE.MeshStandardMaterial({ color: '#aab2c0', side: THREE.BackSide }),
   );
   pit.position.set(h.cup[0], cupY - 0.06, h.cup[1]);
   const base = new THREE.Mesh(
     new THREE.CircleGeometry(h.cupR, 28),
-    new THREE.MeshStandardMaterial({ color: '#171c28' }),
+    new THREE.MeshStandardMaterial({ color: '#4a5265' }),
   );
   base.rotation.x = -Math.PI / 2;
   base.position.set(h.cup[0], cupY - 0.12, h.cup[1]);
@@ -738,15 +739,19 @@ export function showHole(h, R) {
   pole.castShadow = sheet.castShadow = true;
   flag.position.set(h.cup[0], cupY, h.cup[1]);
   group.add(pit, base, rim, flag);
-  if (roomGroup || cupY > 0.05) {
-    // A practice floor or a couch is solid, so paint the cup's shadow just above it
-    const dark = new THREE.Mesh(
+  deepCup = !!roomGroup || cupY > 0.05;
+  if (deepCup) {
+    // A practice floor or a couch is solid, and would hide the inside of the cup. So draw the inside first, then
+    // an invisible lid that keeps the floor from being drawn over it. A ball in the cup goes in between.
+    const lid = new THREE.Mesh(
       new THREE.CircleGeometry(h.cupR, 28),
-      new THREE.MeshBasicMaterial({ color: '#1b2130' }),
+      new THREE.MeshBasicMaterial({ colorWrite: false }),
     );
-    dark.rotation.x = -Math.PI / 2;
-    dark.position.set(h.cup[0], cupY - 0.002, h.cup[1]);
-    group.add(dark);
+    lid.rotation.x = -Math.PI / 2;
+    lid.position.set(h.cup[0], cupY - 0.001, h.cup[1]);
+    pit.renderOrder = base.renderOrder = -20;
+    lid.renderOrder = -18;
+    group.add(lid);
   }
   // moving parts
   const moving = h.parts.map((o) => {
@@ -1135,8 +1140,8 @@ export function otherBalls(list) {
 const axis = new THREE.Vector3(),
   spin = new THREE.Quaternion(),
   eye = new THREE.Vector3();
-let last = [0, 0],
-  sunk = 0;
+let last = [0, 0];
+const ahead = new THREE.Vector3();
 export function drawBall(b, show, playing, eyeWorld) {
   ballMesh.visible = show;
   const dx = b.x - last[0],
@@ -1145,22 +1150,15 @@ export function drawBall(b, show, playing, eyeWorld) {
   if (d > 1e-5 && d < 0.3)
     ballMesh.quaternion.premultiply(spin.setFromAxisAngle(axis.set(dz / d, 0, -dx / d), d / BALL));
   last = [b.x, b.z];
-  // Going down: it circles the inside of the cup as it falls, then knocks on the bottom
-  sunk = b.in ? sunk + 1 / 60 : 0;
-  const fall = b.in ? Math.min(1, (sunk / 0.34) ** 2) : 0,
-    knockUp = sunk > 0.34 ? Math.abs(Math.sin((sunk - 0.34) * 22)) * 0.012 * Math.max(0, 1 - (sunk - 0.34) * 4) : 0;
-  const y = b.in ? (b.cup || 0) + LIFT + BALL - fall * 0.1 + knockUp : b.y + LIFT + BALL;
-  if (b.in && shown) {
-    const c = shown.h.cup,
-      r = Math.min(Math.hypot(b.x - c[0], b.z - c[1]), shown.h.cupR - BALL * 0.7) * Math.max(0.25, 1 - sunk * 1.6),
-      a = Math.atan2(b.z - c[1], b.x - c[0]) + sunk * 11 * Math.max(0, 1 - sunk);
-    ballMesh.position.set(c[0] + Math.cos(a) * r, y, c[1] + Math.sin(a) * r);
-  } else ballMesh.position.set(b.x, y, b.z);
+  ballMesh.position.set(b.x, b.y + LIFT + BALL, b.z);
+  ballMesh.renderOrder = deepCup && (b.in || b.over) ? -19 : 0;
   halo.visible = show && playing && !b.moving;
   halo.position.set(b.x, b.y + LIFT + 0.003, b.z);
   ghost.visible = show && !b.in;
   ghost.position.copy(ballMesh.position);
   root.worldToLocal(eye.copy(eyeWorld));
+  // just in front of the ball, so it marks the ball behind furniture without tinting the ball itself
+  ghost.position.add(ahead.subVectors(eye, ballMesh.position).setLength(BALL * 1.15));
   ghost.lookAt(eyeWorld);
   torch.visible = show;
   torch.position.set(b.x, b.y + 0.16, b.z);

@@ -6,7 +6,7 @@ import { designCourse, field, seeded, BALL } from '../js/course.js';
 import { nameThings, stairsIn } from '../js/found.js';
 import { pack, unpack } from '../js/report.js';
 import { ROOMS, copyRoom, mapRoom } from '../js/rooms.js';
-import { newBall, putt, roll } from '../js/physics.js';
+import { newBall, putt, roll, rattle } from '../js/physics.js';
 
 const course = (room, seed = 1, count = 6, level = 1) => {
   const m = new RoomMap();
@@ -448,4 +448,38 @@ test('a problem report replays the same room and course', async () => {
   const plan = (q) => designCourse(q, 5, 6, 1).holes.map((h) => [h.kind, ...h.tee, ...h.cup].map(String));
   assert.deepEqual(plan(map), plan(m));
   assert.deepEqual(map.fixes, m.fixes);
+});
+
+test('the cup catches slow putts, pops fast ones out and turns the ones near its edge', () => {
+  const { holes } = course(copyRoom(ROOMS[0]), 1, 6),
+    h = { ...holes.find((q) => !q.lift && !q.stairs && !q.plat), parts: [] };
+  const cross = (v, off, a = 0.3) => {
+    const b = newBall(h),
+      d = [Math.cos(a), Math.sin(a)];
+    b.x = h.cup[0] - d[0] * (h.cupR + 0.01) - d[1] * off;
+    b.z = h.cup[1] - d[1] * (h.cupR + 0.01) + d[0] * off;
+    Object.assign(b, { vx: d[0] * v, vz: d[1] * v, moving: true });
+    let hop = 0;
+    for (let t = 0; t < 0.2 && b.moving; t += 1 / 240) {
+      roll(h, b, 1 / 240, 0);
+      hop = Math.max(hop, b.y);
+    }
+    const w = Math.hypot(b.vx, b.vz);
+    return { b, hop, v: w, turn: Math.acos((b.vx * d[0] + b.vz * d[1]) / (w || 1)) * 57 };
+  };
+  for (const v of [0.3, 0.8, 1.4]) assert.ok(cross(v, 0).b.in, `${v} m/s drops`);
+  const pop = cross(2.6, 0);
+  assert.ok(!pop.b.in && pop.hop > 0.02 && pop.v < 2 && pop.b.popped > 0.3, `hops ${pop.hop}, leaves at ${pop.v}`);
+  assert.ok(pop.hop < 0.12, 'without leaping');
+  const lip = cross(1.4, 0.03);
+  assert.ok(!lip.b.in && lip.turn > 30, `turned ${lip.turn}`);
+  assert.ok(cross(0.6, 0.03).b.in, 'a slow one near the edge still drops');
+  // once in, it stays in, and settles on the bottom
+  const { b } = cross(1.5, 0.01);
+  assert.ok(b.in);
+  for (let k = 0; k < 180; k++) {
+    rattle(h, b, 1 / 60);
+    assert.ok(Math.hypot(b.x - h.cup[0], b.z - h.cup[1]) <= h.cupR - 0.02);
+  }
+  assert.ok(Math.abs(b.y - (b.cup - 0.1)) < 0.004 && Math.hypot(b.vx, b.vz) < 0.05);
 });
