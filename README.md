@@ -33,6 +33,15 @@ Lanes run close to your things on purpose, so furniture and toys stand in the wa
 
 Longer courses in simple rooms add extra holes, such as a zigzag or a double gate. A very small room may have fewer different holes than you asked for.
 
+## Obstacles
+
+About two in five holes carry an obstacle, and the rest use the room itself. Both are shuffled, so the same room gives a different round each time.
+
+- **Things that move:** a windmill, gates, a robot vacuum, a spinning arm, a swinging yo-yo, and kitchen drawers that slide in and out.
+- **Things in the way:** mushrooms, walls, and pinball bumpers that kick the ball.
+- **Things that change the roll:** speed arrows, a fan, a turning record, and spilled syrup.
+- **A shortcut:** a cardboard tube that lets the ball out near the cup.
+
 ## How the ball behaves
 
 Rolling, drops and steps follow real gravity and friction. Hitting a rail costs the ball about half its speed, and real furniture takes a little more. The cup is a real hole with a rim: slow putts drop, a fast one hits the back and pops up, and one near the edge curls round and leaves another way. A rolling ball always stays on the course, but a ball flying off a ramp can clear the rails. That's out of bounds: one extra stroke, played again from the same spot. Mushrooms and lava rails are bouncier than real life on purpose.

@@ -536,6 +536,12 @@ const PART = {
   spinner: 'Time your putt past the spinning arm.',
   twins: 'The two gates take turns opening.',
   chicane: 'Two walls block the straight line.',
+  pinball: 'The bumpers kick the ball away.',
+  yoyo: 'Time your putt past the swinging yo-yo.',
+  record: 'The record spins your ball as it crosses.',
+  drawers: 'The drawers slide in and out, so watch for the gap.',
+  tube: 'Putt into the cardboard tube for a shortcut.',
+  syrup: 'Spilled syrup slows the ball, so go around it.',
 };
 const WORLD = [
   () => 'Sand is slow, so putt harder.',
@@ -1514,7 +1520,7 @@ export function tick(ms, frame) {
           ball.hitReal = false;
         }
       } else roll(h, b, dt * S.pace, t);
-      sound.rolling(b.moving && !b.air && !b.over ? v : 0, surfaceAt(h, b.x, b.z));
+      sound.rolling(b.moving && !b.air && !b.over && !b.tube ? v : 0, surfaceAt(h, b.x, b.z));
       // the longest flight wins a prize at the end of a party
       S.flight = b.air ? (S.flight || 0) + dt * S.pace : 0;
       if (S.party) S.party.stats[me()].air = Math.max(S.party.stats[me()].air, S.flight);
@@ -1523,6 +1529,11 @@ export function tick(ms, frame) {
       b.hitReal = false;
       if (b.rim > 0.15) sound.rim(b.rim);
       b.rim = 0;
+      for (const q of balls) {
+        if (q.boing) sound.boing();
+        if (q.pop) sound.pop();
+        q.boing = q.pop = false;
+      }
     }
     if (S.phase === 'roll' && !balls.some((q) => q.moving)) {
       sound.rolling(0, 0);

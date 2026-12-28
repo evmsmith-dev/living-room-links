@@ -598,58 +598,53 @@ export const stairsReady = (R) => !!stairHole(R, seeded(1));
 
 // Each hole gets one feature, and no feature is used twice on a course.
 // The first group comes from the shape of the room. The rest fill a longer course.
+// Obstacles that suit each kind of hole. One is drawn at random, so the same room plays differently next time.
 const FEATURE = {
-  open: 'windmill',
-  squeeze: 'gate',
-  around: 'mushrooms',
-  edge: 'vacuum',
-  tower: 'fan',
-  corner: 'spinner',
-  tour: 'boost',
-  gauntlet: 'gauntlet',
+  open: ['windmill', 'pinball', 'yoyo', 'record', 'drawers'],
+  squeeze: ['gate', 'twins'],
+  around: ['mushrooms', 'pinball', 'tube', 'syrup'],
+  edge: ['vacuum', 'drawers', 'yoyo'],
+  tower: ['fan', 'record', 'syrup'],
+  corner: ['spinner', 'pinball', 'record'],
+  tour: ['boost', 'tube', 'twins'],
+  gauntlet: ['gauntlet'],
+  rug: ['rug'],
 };
-const FILL = ['chicane', 'twins', 'mushrooms', 'spinner', 'vacuum', 'fan', 'boost', 'windmill', 'gate'];
-const ORDER = [
-  'gauntlet',
-  'jump',
-  'stairs',
-  'climb',
-  'hill',
-  'around',
-  'island',
-  'jump',
-  'rug',
-  'squeeze',
-  'drop',
-  'corner',
-  'edge',
-  'jump',
-  'tower',
-  'tour',
-  'open',
+const FILL = [
+  'chicane',
+  'twins',
+  'mushrooms',
+  'spinner',
+  'vacuum',
+  'fan',
+  'boost',
+  'windmill',
+  'gate',
+  'pinball',
+  'yoyo',
+  'record',
+  'drawers',
+  'tube',
+  'syrup',
 ];
+// Holes made from the room itself, and lanes that carry an obstacle. A course takes turns between them.
+const ROOM = ['gauntlet', 'jump', 'climb', 'hill', 'island', 'drop'],
+  LANES = ['around', 'edge', 'corner', 'tower', 'tour', 'open', 'squeeze', 'rug'];
 
 // Easy keeps to wide lanes with little in the way. Tricky looks for the hardest way through.
 const LEVELS = [
   {
-    order: [
-      'rug',
-      'stairs',
-      'hill',
-      'around',
-      'drop',
-      'jump',
-      'open',
-      'edge',
-      'jump',
-      'tour',
-      'corner',
-      'climb',
-      'island',
-    ],
+    room: ['hill', 'drop', 'jump', 'climb'],
+    lanes: ['rug', 'around', 'open', 'edge', 'tour', 'corner'],
     // simple and calm have nothing in the way at all
-    feature: { around: 'boost', open: 'simple', edge: 'calm', tour: 'fan', corner: 'windmill' },
-    fill: ['boost', 'gate', 'mushrooms', 'windmill', 'twins', 'chicane', 'fan', 'vacuum', 'spinner'],
+    feature: {
+      around: ['boost', 'tube', 'syrup'],
+      open: ['simple', 'tube', 'record'],
+      edge: ['calm', 'syrup'],
+      tour: ['fan', 'boost', 'record'],
+      corner: ['windmill', 'tube'],
+    },
+    fill: ['boost', 'gate', 'mushrooms', 'windmill', 'tube', 'syrup', 'record', 'fan', 'chicane', 'twins', 'vacuum'],
     props: -0.5,
     loose: -0.9,
     hidden: -2,
@@ -658,9 +653,10 @@ const LEVELS = [
     slow: 1.3,
     cup: 0.09,
   },
-  { order: ORDER, fill: FILL, props: 0.55, loose: 0.7, hidden: 1.5, wide: 0, door: 0, slow: 1, cup: CUP },
+  { room: ROOM, lanes: LANES, fill: FILL, props: 0.55, loose: 0.7, hidden: 1.5, wide: 0, door: 0, slow: 1, cup: CUP },
   {
-    order: ORDER,
+    room: ROOM,
+    lanes: LANES,
     fill: FILL,
     props: 0.9,
     loose: 1.2,
@@ -735,7 +731,9 @@ export function designCourse(map, seed = 1, want = 6, level = 1, say = () => {})
     }
     if (!best || best.t < -20) return;
     const taken = picked.map((p) => p.feature),
-      feature = kind === 'rug' ? 'rug' : L.feature?.[kind] || FEATURE[kind] || L.fill.find((f) => !taken.includes(f));
+      free = (list) => (list || []).filter((f) => !taken.includes(f)),
+      any = (list) => list[Math.floor(rand() * list.length)],
+      feature = any(free(L.feature?.[kind] || FEATURE[kind])) || any(free(L.fill)) || any(L.fill);
     if (feature) picked.push({ ...best.c, kind, feature, again: !apart });
   };
   say('Looking for jumps and climbs…');
@@ -755,7 +753,19 @@ export function designCourse(map, seed = 1, want = 6, level = 1, say = () => {})
     // an island works best with something no ramp is using
     spare = objects.filter((o) => !jumps.some((j) => j.thing === o) && !hills[0]?.things.includes(o)),
     island = islandHole(R, spare) || islandHole(R, objects);
-  for (const kind of L.order) {
+  // Stairs always get a hole. The rest is shuffled, so the same room gives a different round each time.
+  const shuffled = (list) =>
+      list
+        .map((k) => [rand(), k])
+        .sort((p, q) => p[0] - q[0])
+        .map((q) => q[1]),
+    room = shuffled(L.room),
+    lanes = shuffled(L.lanes),
+    order = ['stairs'];
+  for (let i = 0; i < Math.max(room.length, lanes.length); i++) order.push(...[room[i], lanes[i]].filter(Boolean));
+  // a second jump, if there's still space and something left to jump over
+  order.push('jump');
+  for (const kind of order) {
     if (picked.length >= want) break;
     if (kind === 'drop') drop && picked.push({ ...drop, feature: 'drop' });
     else if (kind === 'jump' || kind === 'hill') {
@@ -798,6 +808,13 @@ const SPARE = {
   boost: 'The Express',
   windmill: 'The Windmill',
   gate: 'The Gate',
+  pinball: 'The Pinball',
+  yoyo: 'The Yo-yo',
+  record: 'The Record Player',
+  drawers: 'The Drawers',
+  tube: 'The Cardboard Tube',
+  syrup: 'The Syrup Spill',
+  calm: 'The Quick Putt',
 };
 const NAMES = { sand: 'brown', lava: 'red', river: 'blue', meadow: 'green', space: 'dark', ice: 'pale' };
 // What the player saw this thing called while scanning, if it had a name
@@ -1018,6 +1035,50 @@ export function buildHole(R, c, used, rand, L = LEVELS[1]) {
       crest = c.humps ? c.humps.at(-1).s : c.lift.find((q) => q[1] === high)[0];
     hole.power = Math.max(3.1, Math.sqrt(14 * high + 2.6 * slow * crest) + 1.5);
   }
+  if (feature === 'pinball') {
+    // springy bumpers, staggered so there's always a way between them
+    for (const [t, off] of [
+      [0.42, 0.42],
+      [0.54, -0.42],
+      [0.66, 0.36],
+    ]) {
+      peg(t, off);
+      Object.assign(hole.parts.at(-1), { type: 'bumper', r: 0.045 });
+    }
+  }
+  if (feature === 'yoyo') put('yoyo', 0.54, { period: 2.7 * L.slow });
+  if (feature === 'drawers') put('drawers', 0.54, { period: 4.4 * L.slow });
+  if (feature === 'record') put('record', 0.54, { period: 4.6, r: 0.17 });
+  if (feature === 'syrup')
+    for (const [t, off] of [
+      [0.38, 0.3],
+      [0.53, -0.35],
+      [0.68, 0.25],
+    ]) {
+      peg(t, off);
+      Object.assign(hole.parts.at(-1), { type: 'syrup', r: 0.13 });
+    }
+  if (feature === 'tube' && total > 1.2) {
+    // a shortcut: in at one side of the lane, and out near the cup
+    const a = spare(0.34, 0.2),
+      b = spare(0.74, 0.14);
+    if (a && b && b.s - a.s > 0.35) {
+      const side = rand() < 0.5 ? -1 : 1,
+        n = [-a.dir[1], a.dir[0]],
+        off = side * Math.min(0.12, across(a)[side > 0 ? 1 : 0] - 0.1),
+        l = gap(b.p, hole.cup) || 1,
+        // it points at the cup, unless something is in between
+        dir = sees(R.clear, b.p, hole.cup, 0.05) ? [0, 1].map((k) => (hole.cup[k] - b.p[k]) / l) : b.dir;
+      hole.parts.push({
+        type: 'tube',
+        ...a,
+        p: [a.p[0] + n[0] * off, a.p[1] + n[1] * off],
+        exit: b.p,
+        out: dir,
+        long: gap(a.p, b.p),
+      });
+    }
+  }
   if (feature === 'windmill') door('windmill', 0.56, 0.1, 2.8);
   if (feature === 'gate') door('gate', kind === 'squeeze' ? along[c.where] / total : 0.52, 0.1, 3);
   if (feature === 'twins') {
@@ -1053,6 +1114,9 @@ export function buildHole(R, c, used, rand, L = LEVELS[1]) {
       side = rand() < 0.5 ? -1 : 1;
     at0.forEach((t, i) => put('wall', t, { from: i ? -side : side }));
   }
+  // Nowhere for it to fit? Then don't promise it.
+  if (!hole.parts.length && !['rug', 'gauntlet', 'simple', 'calm'].includes(feature) && FILL.includes(feature))
+    hole.feature = 'calm';
   const thing = c.main >= 0 ? R.things.list[c.main] : null;
   let tone = '',
     tall = 0;
@@ -1113,7 +1177,7 @@ export function buildHole(R, c, used, rand, L = LEVELS[1]) {
     corner: ['The Tight Corner', 'The cup is tucked into the most boxed-in spot in the room.'],
     tour: ['The Grand Tour', `This is the longest walk in the room: ${total.toFixed(1)} m.`],
     spare: [
-      SPARE[feature],
+      SPARE[hole.feature],
       c.again
         ? 'Same floor, new challenge. Scan more of the room for more variety.'
         : `This uses ${total.toFixed(1)} m of floor no other hole plays the same way.`,
@@ -1124,7 +1188,20 @@ export function buildHole(R, c, used, rand, L = LEVELS[1]) {
     2 +
       (total > 2.4 ? 1 : 0) +
       (c.bend > 1.4 || c.loose > 1 || c.hidden ? 1 : 0) +
-      (['gate', 'drop', 'stairs', 'climb', 'jump', 'leap', 'twins', 'chicane', 'hill', 'double'].includes(feature)
+      ([
+        'gate',
+        'drop',
+        'stairs',
+        'climb',
+        'jump',
+        'leap',
+        'twins',
+        'chicane',
+        'hill',
+        'double',
+        'drawers',
+        'yoyo',
+      ].includes(feature)
         ? 1
         : 0),
   );

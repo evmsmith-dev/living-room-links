@@ -147,6 +147,17 @@ export function tap(v) {
   burst(f * 2.4, 4, 0, 0.035, 0.12 + k * 0.5);
   tone(f, 0, 0.08, 0.02 + k * 0.1, 'sine', 0.92);
 }
+// A springy bumper
+export function boing() {
+  tone(330, 0, 0.16, 0.22, 'triangle', 1.9);
+  tone(990, 0, 0.09, 0.08, 'sine', 1.3);
+  buzz(18);
+}
+// In or out of the cardboard tube
+export function pop() {
+  tone(210, 0, 0.12, 0.25, 'sine', 1.6);
+  burst(700, 1.5, 0, 0.07, 0.25);
+}
 // The cup's rim: a bright, hollow clack
 export function rim(v) {
   const k = Math.min(1, v / 2);

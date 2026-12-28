@@ -6,7 +6,7 @@ import { designCourse, usesOf, stairsReady, field, seeded, BALL } from '../js/co
 import { nameThings, stairsIn } from '../js/found.js';
 import { pack, unpack } from '../js/report.js';
 import { ROOMS, copyRoom, mapRoom } from '../js/rooms.js';
-import { newBall, putt, roll, wake, armAt, rollAll, rescue, rattle } from '../js/physics.js';
+import { newBall, yoyoAt, drawersAt, putt, roll, wake, armAt, rollAll, rescue, rattle } from '../js/physics.js';
 
 const course = (room, seed = 1, count = 6, level = 1) => {
   const m = new RoomMap();
@@ -230,7 +230,8 @@ test('moving furniture changes the course', () => {
       for (const p of h.path) assert.ok(!map.isThing(at(...p)), 'nothing goes through the moved table');
 });
 test('books, boxes and couches become part of the holes', () => {
-  const kinds = (i) => course(copyRoom(ROOMS[i]), 1, 9).holes;
+  // courses are shuffled, so look over a few
+  const kinds = (i) => [1, 2, 3, 4].flatMap((seed) => course(copyRoom(ROOMS[i]), seed, 9).holes);
   const living = kinds(0);
   console.log('  living room:', living.map((h) => h.feature).join());
   for (const f of ['jump', 'climb', 'hill'])
@@ -544,7 +545,7 @@ test('balls hit each other in a party', () => {
 });
 
 test('low things become hills: up one side and down the other', () => {
-  const h = course(copyRoom(ROOMS[1]), 1, 6).holes.find((q) => q.kind === 'hill'),
+  const h = [1, 2, 3, 4].flatMap((n) => course(copyRoom(ROOMS[1]), n, 9).holes).find((q) => q.kind === 'hill'),
     d = [h.path[1][0] - h.path[0][0], h.path[1][1] - h.path[0][1]],
     l = Math.hypot(...d),
     top = Math.max(...h.lift.map((q) => q[1])),
@@ -666,4 +667,91 @@ test('the spinning arm never passes through a resting ball', () => {
       }
       assert.ok(moved && inside < 2, `${far} m out: inside the arm for ${inside} frames`);
     }
+});
+
+test('rounds in the same room differ, and plenty of holes have an obstacle', () => {
+  const seen = new Set(),
+    rounds = new Set();
+  let all = 0,
+    own = 0;
+  const first = {};
+  for (const room of ROOMS)
+    for (let seed = 1; seed < 13; seed++) {
+      const { holes } = course(copyRoom(room), seed, 6);
+      rounds.add(room.name + holes.map((h) => h.name + h.feature));
+      for (const h of holes) {
+        all++;
+        if (!h.parts.length) continue;
+        own++;
+        seen.add(h.feature);
+        first[h.feature] ||= h;
+      }
+    }
+  console.log(`  ${own} of ${all} holes have an obstacle, of ${seen.size} kinds, in ${rounds.size} different rounds`);
+  assert.ok(rounds.size > 44);
+  assert.ok(own / all > 0.33);
+  for (const f of ['pinball', 'yoyo', 'record', 'drawers', 'tube', 'syrup']) {
+    assert.ok(first[f], `${f} turns up`);
+    assert.ok(play(first[f]), `${f} can be finished`);
+  }
+});
+test('each new obstacle does its job', () => {
+  const base = course(copyRoom(ROOMS[0]), 1, 9).holes.find((q) => !q.lift && !q.plat && !q.stairs),
+    c = base.path[base.path.length >> 1],
+    flat = (o) => ({
+      ...base,
+      cup: [c[0] + 9, c[1]],
+      parts: [{ p: c, dir: [1, 0], sides: [0.36, 0.36], phase: 0, ...o }],
+      d: base.d.map(() => 0.5),
+      real: base.real.map(() => 0.5),
+      surf: base.surf.map(() => 0),
+    }),
+    ball = (h, x, z, vx = 0, vz = 0) =>
+      Object.assign(newBall(h), { x: c[0] + x, z: c[1] + z, vx, vz, moving: !!(vx || vz) }),
+    run = (h, b, time, t = 0) => {
+      for (const end = t + time; t < end; t += 1 / 60) {
+        wake(h, b, t);
+        if (b.moving) roll(h, b, 1 / 60, t);
+      }
+      return b;
+    };
+  // a bumper sends the ball back, but not forever
+  let h = flat({ type: 'bumper', r: 0.045 }),
+    b = run(h, ball(h, -0.2, 0, 1), 0.25);
+  assert.ok(b.vx < -0.8 && b.kicks === 1, `leaves at ${b.vx}`);
+  // syrup stops a ball that would roll on
+  h = flat({ type: 'syrup', r: 0.13 });
+  const free = run({ ...h, parts: [] }, ball(h, -0.2, 0, 1), 5),
+    stuck = run(h, ball(h, -0.2, 0, 1), 5);
+  assert.ok(!stuck.moving && stuck.x < free.x - 0.08, `${stuck.x - c[0]} against ${free.x - c[0]}`);
+  // the record turns a ball aside, and never keeps one
+  h = flat({ type: 'record', r: 0.17, period: 4.6 });
+  b = run(h, ball(h, -0.25, 0, 0.9), 0.6);
+  assert.ok(Math.abs(b.z - c[1]) > 0.01, 'bends the path');
+  b = run(h, ball(h, 0.03, 0), 8);
+  assert.ok(!b.moving && Math.hypot(b.x - c[0], b.z - c[1]) >= 0.17, 'and lets go');
+  // the tube takes the ball in and puts it out at the far end, heading on
+  h = flat({ type: 'tube', exit: [c[0] + 0.7, c[1]], out: [1, 0], long: 0.7 });
+  b = run(h, ball(h, -0.2, 0, 1), 1.2);
+  assert.ok(b.x > c[0] + 0.7 && Math.abs(b.z - c[1]) < 0.02 && !b.tube);
+  b = run(h, ball(h, -0.2, 0.06, 1), 2);
+  assert.ok(b.x < c[0] + 0.3, 'but only through its mouth');
+  // the yo-yo and the drawers knock a resting ball aside, and never pass through it
+  for (const o of [
+    { type: 'yoyo', period: 2.7 },
+    { type: 'drawers', period: 4.4 },
+  ])
+    for (const x of [-0.03, 0, 0.03])
+      for (let z = -0.2; z < 0.21; z += 0.05) {
+        const q = flat(o),
+          e = ball(q, x, z);
+        let inside = 0;
+        for (let t = 0; t < 9; t += 1 / 60) {
+          run(q, e, 1 / 60, t);
+          const [px, pz] =
+            o.type === 'yoyo' ? yoyoAt(q.parts[0], t) : [c[0], c[1] + drawersAt(q.parts[0], t)[e.z < c[1] ? 0 : 1]];
+          if (t > 1 && Math.hypot(e.x - px, e.z - pz) < 0.03) inside++;
+        }
+        assert.ok(inside < 3, `${o.type} at ${x}, ${z}: inside for ${inside} frames`);
+      }
 });

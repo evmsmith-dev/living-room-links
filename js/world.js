@@ -4,7 +4,7 @@ import { N, CELL, centre, at, sample } from './room-map.js';
 import { field, FINE, BALL, liftAt, steepAt } from './course.js';
 import { USES } from './found.js';
 import { onStairs, spotOn } from './stairs.js';
-import { ground, bump, slope, swing, doorShut, sliderAt, armAt } from './physics.js';
+import { ground, bump, slope, swing, doorShut, sliderAt, armAt, yoyoAt, drawersAt, STRING } from './physics.js';
 
 const { RoundedBoxGeometry, mergeGeometries } = THREE;
 export const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
@@ -800,6 +800,99 @@ export function showHole(h, R) {
           part(ball, '#fff', s * 0.02, 0.055, r * 0.55, 0, 0, 0, 0.013),
           part(ball, '#141d3d', s * 0.02, 0.058, r * 0.55 + 0.009, 0, 0, 0, 0.007),
         );
+    } else if (o.type === 'bumper') {
+      const r = o.r;
+      list.push(
+        part(round, '#1f3fb8', 0, 0.012, 0, 0, 0, 0, r * 1.05, 0.024, r * 1.05),
+        part(round, '#fdfdf8', 0, 0.036, 0, 0, 0, 0, r * 0.88, 0.026, r * 0.88),
+        part(round, '#e8402a', 0, 0.056, 0, 0, 0, 0, r, 0.014, r),
+        part(dome, '#ffd23f', 0, 0.063, 0, 0, 0, 0, r * 0.62, r * 0.35, r * 0.62),
+      );
+      g.position.set(o.p[0], ground(h, ...o.p) + LIFT, o.p[1]);
+    } else if (o.type === 'syrup') {
+      const blob = new THREE.Shape(),
+        wob = (a) => o.r * (0.9 + 0.09 * Math.sin(a * 3 + o.p[0] * 9) + 0.06 * Math.sin(a * 5 + o.p[1] * 7));
+      for (let i = 0; i <= 40; i++) {
+        const a = (i / 40) * Math.PI * 2;
+        blob[i ? 'lineTo' : 'moveTo'](Math.cos(a) * wob(a), Math.sin(a) * wob(a));
+      }
+      const pool = new THREE.Mesh(
+        new THREE.ShapeGeometry(blob).rotateX(-Math.PI / 2),
+        new THREE.MeshStandardMaterial({ color: '#a8490c', roughness: 0.08, transparent: true, opacity: 0.86 }),
+      );
+      pool.receiveShadow = true;
+      g.position.set(o.p[0], ground(h, ...o.p) + LIFT + 0.003, o.p[1]);
+      g.add(pool);
+    } else if (o.type === 'record') {
+      g.position.set(o.p[0], ground(h, ...o.p) + LIFT + 0.002, o.p[1]);
+      list.push(part(round, '#171b26', 0, 0.001, 0, 0, 0, 0, o.r, 0.003, o.r));
+      for (const k of [0.88, 0.76, 0.64, 0.52])
+        list.push(part(new THREE.RingGeometry(k * o.r - 0.0015, k * o.r, 40), '#4d5670', 0, 0.0032, 0, -Math.PI / 2));
+      list.push(
+        part(round, '#e8402a', 0, 0.002, 0, 0, 0, 0, o.r * 0.36, 0.003, o.r * 0.36),
+        // marks that show it turning
+        part(box, '#ffd23f', o.r * 0.22, 0.004, 0, 0, 0, 0, o.r * 0.18, 0.001, 0.012),
+        part(box, '#fdfdf8', -o.r * 0.7, 0.0034, 0, 0, 0.5, 0, o.r * 0.4, 0.001, 0.006),
+        part(box, '#fdfdf8', o.r * 0.7, 0.0034, 0, 0, 0.5, 0, o.r * 0.4, 0.001, 0.006),
+        part(round, '#fdfdf8', 0, 0.004, 0, 0, 0, 0, 0.006, 0.004, 0.006),
+      );
+    } else if (o.type === 'yoyo') {
+      const [l, r] = o.sides,
+        high = STRING + 0.075;
+      g.position.set(o.p[0], ground(h, ...o.p) + LIFT, o.p[1]);
+      g.rotation.y = Math.atan2(o.dir[0], o.dir[1]);
+      for (const x of [-r - 0.045, l + 0.045])
+        list.push(
+          part(round, '#1f3fb8', x, high / 2, 0, 0, 0, 0, 0.012, high, 0.012),
+          part(ball, '#ffd23f', x, high + 0.012, 0, 0, 0, 0, 0.02),
+        );
+      list.push(part(box, '#1f3fb8', (l - r) / 2, high, 0, 0, 0, 0, l + r + 0.09, 0.018, 0.018));
+      const bob = merged(
+        [
+          part(stick, '#fdfdf8', 0, -STRING / 2, 0, 0, 0, 0, 0.0025, STRING, 0.0025),
+          part(round, '#e8402a', 0, -STRING - 0.012, 0.012, Math.PI / 2, 0, 0, 0.045, 0.016, 0.045),
+          part(round, '#e8402a', 0, -STRING - 0.012, -0.012, Math.PI / 2, 0, 0, 0.045, 0.016, 0.045),
+          part(round, '#ffd23f', 0, -STRING - 0.012, 0, Math.PI / 2, 0, 0, 0.022, 0.045, 0.022),
+        ],
+        solid,
+      );
+      bob.position.y = high - 0.006;
+      g.add(bob);
+      g.userData.bob = bob;
+    } else if (o.type === 'drawers') {
+      g.position.set(o.p[0], ground(h, ...o.p) + LIFT, o.p[1]);
+      g.rotation.y = Math.atan2(o.dir[0], o.dir[1]);
+      g.userData.drawers = [1, -1].map((s) => {
+        // s is which way it lies in the drawing, which is mirrored from the rules
+        const body = merged([part(box, '#8a5a34', 0.5 * s, 0.045, 0, 0, 0, 0, 1, 0.07, 0.06)], solid),
+          front = merged(
+            [
+              part(box, '#fdfdf8', 0.008 * s, 0.05, 0, 0, 0, 0, 0.022, 0.1, 0.074),
+              part(ball, '#ffd23f', -0.01 * s, 0.052, 0, 0, 0, 0, 0.012),
+            ],
+            solid,
+          );
+        g.add(body, front);
+        return { body, front, s };
+      });
+    } else if (o.type === 'tube') {
+      const roll = (p, d) => {
+        const m = merged(
+          [
+            part(new THREE.CylinderGeometry(0.058, 0.058, 0.13, 20, 1, true), '#b98350', 0, 0.05, 0.068, Math.PI / 2),
+            part(new THREE.RingGeometry(0.048, 0.059, 24), '#e3bd8c', 0, 0.05, 0.001, 0, Math.PI),
+            part(new THREE.CircleGeometry(0.05, 20), '#2a1c12', 0, 0.05, 0.02, 0, Math.PI),
+            part(new THREE.CircleGeometry(0.058, 20), '#a87443', 0, 0.05, 0.133),
+            part(box, '#fdfdf8', 0, 0.109, 0.068, 0, 0, 0, 0.05, 0.002, 0.03),
+          ],
+          solid,
+        );
+        m.position.set(p[0], ground(h, ...p) + LIFT, p[1]);
+        m.rotation.y = Math.atan2(d[0], d[1]);
+        g.add(m);
+      };
+      roll(o.p, o.dir);
+      roll(o.exit, [-o.out[0], -o.out[1]]);
     } else if (o.type === 'spinner') {
       const [ax, az, bx, bz] = armAt(o, 0),
         len = Math.hypot(bx - ax, bz - az);
@@ -1142,7 +1235,7 @@ export function ballColor(c) {
 export function otherBalls(list) {
   waiting.forEach((m, i) => {
     const q = list[i];
-    m.visible = !!q;
+    m.visible = !!q && !q.tube;
     if (!q) return;
     turn(m, q);
     m.position.set(q.x, q.y + LIFT + BALL, q.z);
@@ -1165,13 +1258,13 @@ function turn(m, b) {
   m.userData.last = [b.x, b.z];
 }
 export function drawBall(b, show, playing, eyeWorld) {
-  ballMesh.visible = show;
+  ballMesh.visible = show && !b.tube;
   turn(ballMesh, b);
   ballMesh.position.set(b.x, b.y + LIFT + BALL, b.z);
   ballMesh.renderOrder = deepCup && (b.in || b.over) ? -19 : 0;
   halo.visible = show && playing && !b.moving;
   halo.position.set(b.x, b.y + LIFT + 0.003, b.z);
-  ghost.visible = show && !b.in;
+  ghost.visible = show && !b.in && !b.tube;
   ghost.position.copy(ballMesh.position);
   root.worldToLocal(eye.copy(eyeWorld));
   // just in front of the ball, so it marks the ball behind furniture without tinting the ball itself
@@ -1457,7 +1550,23 @@ export function updateWorld(dt, t, b) {
       const want = Math.atan2(-o.dir[1] * v, o.dir[0] * v);
       g.rotation.y += Math.atan2(Math.sin(want - g.rotation.y), Math.cos(want - g.rotation.y)) * Math.min(1, dt * 8);
     }
-    if (o.type === 'spinner') g.rotation.y = -swing(o, t) * Math.PI * 2;
+    if (o.type === 'spinner' || o.type === 'record') g.rotation.y = -swing(o, t) * Math.PI * 2;
+    if (o.type === 'bumper') {
+      const hit = Math.max(0, 1 - (t - (o.lit ?? -9)) / 0.28);
+      g.scale.set(1 + hit * 0.22, 1 - hit * 0.2, 1 + hit * 0.22);
+    }
+    if (g.userData.bob) g.userData.bob.rotation.z = -yoyoAt(o, t)[4];
+    if (g.userData.drawers) {
+      const tips = drawersAt(o, t);
+      g.userData.drawers.forEach(({ body, front, s }, k) => {
+        // the front reaches the edge of what the ball hits
+        const x = -tips[k] - 0.03 * s,
+          rail = (o.sides[k] + 0.03) * s;
+        front.position.x = x;
+        body.position.x = x;
+        body.scale.x = Math.max(0.01, Math.abs(rail - x));
+      });
+    }
     if (g.userData.blow) {
       g.userData.blow.rotation.z = t * 14;
       g.userData.puffs.position.z = calm ? 0 : (t * 0.5) % 0.25;

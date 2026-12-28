@@ -46,6 +46,55 @@ export function armAt(o, t) {
     z = Math.sin(a) * l;
   return [o.p[0] - x, o.p[1] - z, o.p[0] + x, o.p[1] + z];
 }
+// The yo-yo swings across the lane from a frame: where its middle is, and how far off the ground
+export const STRING = 0.34;
+export function yoyoAt(o, t) {
+  const reach = Math.max(0.08, Math.min(...o.sides) - 0.05),
+    a = Math.asin(Math.min(0.85, reach / STRING)) * Math.sin(swing(o, t) * Math.PI * 2),
+    x = Math.sin(a) * STRING;
+  return [o.p[0] - o.dir[1] * x, o.p[1] + o.dir[0] * x, (1 - Math.cos(a)) * STRING, x, a];
+}
+// Two drawers take turns sliding out from the sides. Gives where each front is, across the lane.
+export function drawersAt(o, t) {
+  const e = 0.5 + 0.5 * Math.sin(swing(o, t) * Math.PI * 2);
+  return [-o.sides[0] * (0.8 - 0.85 * e), o.sides[1] * (0.8 - 0.85 * (1 - e))];
+}
+// The solid shapes of a moving part right now, each a line with a thickness
+function shapes(o, t) {
+  if (o.type === 'yoyo') {
+    const [x, z, y] = yoyoAt(o, t);
+    return y < 0.05 ? [[x, z, x, z, 0.045]] : [];
+  }
+  const n = [-o.dir[1], o.dir[0]],
+    at = (k) => [o.p[0] + n[0] * k, o.p[1] + n[1] * k],
+    [l, r] = drawersAt(o, t);
+  return [
+    [...at(-o.sides[0] - 0.05), ...at(l), 0.035],
+    [...at(o.sides[1] + 0.05), ...at(r), 0.035],
+  ];
+}
+// How fast it moves across the lane
+const sway = (o, t, i) => {
+  const k = (u) => (o.type === 'yoyo' ? yoyoAt(o, u)[3] : drawersAt(o, u)[i]);
+  return (k(t + 0.004) - k(t - 0.004)) / 0.008;
+};
+const swings = (o) => o.type === 'yoyo' || o.type === 'drawers';
+// The cardboard tube: three sides of a box round each end, open toward the ball
+const TUBE = 0.05;
+const ends = (o) =>
+  [
+    [o.p, o.dir],
+    [o.exit, [-o.out[0], -o.out[1]]],
+  ].flatMap(([p, d]) => {
+    const n = [-d[1], d[0]],
+      at = (f, s) => [p[0] + d[0] * f + n[0] * s, p[1] + d[1] * f + n[1] * s],
+      w = TUBE + 0.008;
+    return [
+      [...at(0, w), ...at(0.13, w)],
+      [...at(0, -w), ...at(0.13, -w)],
+      [...at(0.13, w), ...at(0.13, -w)],
+    ];
+  });
 export function newBall(h) {
   const [x, z] = h.tee;
   return {
@@ -70,6 +119,8 @@ export function newBall(h) {
   };
 }
 export function putt(b, dx, dz, power) {
+  b.kicks = 0;
+  b.tube = null;
   const v = 0.35 + Math.min(1, power) ** 1.25 * ((b.top || TOP) - 0.35);
   Object.assign(b, {
     vx: dx * v,
@@ -214,6 +265,19 @@ export function rattle(h, b, dt) {
 }
 function step(h, b, t) {
   if (b.out) return stray(h, b);
+  if (b.tube) {
+    // rolling along inside
+    b.tube.left -= STEP;
+    b.age += STEP;
+    if (b.tube.left > 0) return;
+    const { exit, out } = b.tube.o;
+    [b.x, b.z] = exit;
+    b.y = ground(h, ...exit);
+    b.vx = out[0] * 0.8;
+    b.vz = out[1] * 0.8;
+    b.tube = null;
+    b.pop = true;
+  }
   const surf = surfaceAt(h, b.x, b.z),
     over = field(h, h.d, b.x, b.z) < 0,
     floor = over ? h.land(b.x, b.z) : ground(h, b.x, b.z);
@@ -308,7 +372,25 @@ function step(h, b, t) {
       ax += (cx / c) * 0.42;
       az += (cz / c) * 0.42;
     }
+    let slow = DRAG[surf],
+      riding = false;
     for (const o of h.parts) {
+      if (o.type === 'syrup') {
+        // deep syrup in the middle, a thin film at the edge
+        const e = Math.hypot(b.x - o.p[0], b.z - o.p[1]) / o.r;
+        if (e < 1) slow += 2.6 * Math.min(1, (1 - e) * 2.5);
+      } else if (o.type === 'record') {
+        // the record drags the ball round with it, and eases it outward so it always gets off
+        const rx = b.x - o.p[0],
+          rz = b.z - o.p[1],
+          e = Math.hypot(rx, rz),
+          w = (Math.PI * 2) / o.period;
+        if (e < o.r) {
+          riding = true;
+          ax += (-rz * w - b.vx) * 2.4 + (rx / (e || 1)) * 0.4;
+          az += (rx * w - b.vz) * 2.4 + (rz / (e || 1)) * 0.4;
+        }
+      }
       if (o.type !== 'fan' && o.type !== 'boost') continue;
       const dx = b.x - o.p[0],
         dz = b.z - o.p[1],
@@ -324,12 +406,12 @@ function step(h, b, t) {
       }
     }
     const push = Math.hypot(ax, az);
-    if (v < 0.035 && push <= DRAG[surf]) {
+    if (!riding && v < 0.035 && push <= slow) {
       b.vx = b.vz = 0;
       b.moving = false;
       return;
     }
-    const drag = Math.min(1, ((DRAG[surf] + v * 0.12) * STEP) / (v || 1));
+    const drag = riding ? 0 : Math.min(1, ((slow + v * 0.12) * STEP) / (v || 1));
     b.vx += ax * STEP - b.vx * drag;
     b.vz += az * STEP - b.vz * drag;
   }
@@ -387,7 +469,44 @@ function step(h, b, t) {
   if (b.y < h.deckH + 0.2)
     for (const o of h.parts) {
       if (o.type === 'peg') capsule(b, ...o.p, ...o.p, o.r, 0.9);
-      else if (o.type === 'slider') {
+      else if (o.type === 'bumper') {
+        const dx = b.x - o.p[0],
+          dz = b.z - o.p[1],
+          e = Math.hypot(dx, dz) || 1e-6;
+        if (e < o.r + BALL && b.vx * dx + b.vz * dz < 0) {
+          // It springs the ball away. Each kick on the same putt is weaker, so it can't go on forever.
+          capsule(b, ...o.p, ...o.p, o.r, 0.9);
+          const kick = 0.75 * 0.8 ** (b.kicks || 0);
+          b.vx += (dx / e) * kick;
+          b.vz += (dz / e) * kick;
+          b.kicks = (b.kicks || 0) + 1;
+          b.boing = true;
+          o.lit = t;
+        }
+      } else if (swings(o)) {
+        shapes(o, t).forEach((s, i) => {
+          const v = sway(o, t, i),
+            sx = -o.dir[1] * v,
+            sz = o.dir[0] * v;
+          b.vx -= sx;
+          b.vz -= sz;
+          capsule(b, ...s, 0.4);
+          b.vx += sx;
+          b.vz += sz;
+        });
+      } else if (o.type === 'tube') {
+        const dx = b.x - o.p[0],
+          dz = b.z - o.p[1],
+          f = dx * o.dir[0] + dz * o.dir[1],
+          side = Math.abs(dz * o.dir[0] - dx * o.dir[1]);
+        if (f > 0.02 && f < 0.11 && side < TUBE * 0.7 && b.vx * o.dir[0] + b.vz * o.dir[1] > 0.02) {
+          b.tube = { o, left: 0.35 + o.long * 0.45 };
+          b.vx = b.vz = 0;
+          b.pop = true;
+          return;
+        }
+        for (const s of ends(o)) capsule(b, ...s, 0.006, 0.4);
+      } else if (o.type === 'slider') {
         const p = sliderAt(o, t);
         capsule(b, ...p, ...p, o.r, 0.8);
       } else if (o.type === 'spinner') {
@@ -452,7 +571,7 @@ export function roll(h, b, dt, t) {
 // ---- Several balls at once, in a party ----
 // Golf balls weigh the same and are very springy, so a straight hit hands nearly all the speed over
 function clash(h, a, b) {
-  if (!(a.moving || b.moving) || a.in || b.in || a.out || b.out) return;
+  if (!(a.moving || b.moving) || a.in || b.in || a.out || b.out || a.tube || b.tube) return;
   const dx = a.x - b.x,
     dy = a.y - b.y,
     dz = a.z - b.z,
@@ -526,6 +645,22 @@ export function wake(h, b, t) {
         const v = Math.max(0.16, push * 1.5);
         Object.assign(b, { vx: (ex / e) * v, vz: (ez / e) * v, moving: true, age: 0, from: [b.x, b.z] });
       }
+    } else if (swings(o)) {
+      shapes(o, t).forEach(([ax, az, bx, bz, r], i) => {
+        if (b.moving) return;
+        const dx = bx - ax,
+          dz = bz - az,
+          k = Math.max(0, Math.min(1, ((b.x - ax) * dx + (b.z - az) * dz) / (dx * dx + dz * dz || 1))),
+          ex = b.x - ax - dx * k,
+          ez = b.z - az - dz * k,
+          e = Math.hypot(ex, ez) || 1e-6,
+          push = (sway(o, t, i) * (-o.dir[1] * ex + o.dir[0] * ez)) / e;
+        if (e >= r + BALL || push <= 0) return;
+        const v = Math.max(0.16, push * 1.4);
+        Object.assign(b, { vx: (ex / e) * v, vz: (ez / e) * v, moving: true, age: 0, from: [b.x, b.z] });
+      });
+    } else if (o.type === 'record' && Math.hypot(b.x - o.p[0], b.z - o.p[1]) < o.r) {
+      Object.assign(b, { vx: 0, vz: 0, moving: true, age: 0, from: [b.x, b.z] });
     } else if (o.type === 'door' && doorShut(o, t)) {
       const dx = b.x - o.p[0],
         dz = b.z - o.p[1],
