@@ -665,6 +665,7 @@ $('ar').onclick = async () => {
   key();
   S.seen = [];
   S.stairs = false;
+  S.sightings = 0;
   S.lookedAt = S.hintTill = 0;
   S.scores = S.kept || [];
   if (S.keptParty) S.party = S.keptParty;
@@ -735,8 +736,11 @@ function label(found) {
   });
 }
 // Each look is a fresh guess, so keep the name a thing has had most often, and wait until it's been seen twice
-function settle({ found, use, stairs: seen, ready }) {
-  if (seen) map.stairs = seen;
+function settle({ found, use, stairs: seen, saw, ready }) {
+  // Stairs must be seen more than once to be remembered, and are forgotten if they stop showing up
+  S.sightings = Math.max(0, Math.min(6, (S.sightings || 0) + (saw ? 1 : -1)));
+  if (saw && S.sightings > 1) map.stairs = seen;
+  else if (!S.sightings) map.stairs = null;
   S.ready = ready;
   S.use = use;
   key();

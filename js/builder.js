@@ -17,7 +17,7 @@ const jobs = {
     const stairs = stairsIn(R),
       found = nameThings(R, stairs);
     for (const f of found) if (f.wanted) f.fits = !!wishFor(R, f.wanted.cells, seeded(1));
-    return { found, use: usesOf(R, found, stairs), stairs, ready: !!stairs && stairsReady(R) };
+    return { found, use: usesOf(R, found, stairs), stairs, saw: R.sawStairs, ready: !!stairs && stairsReady(R) };
   },
 };
 const inWorker = typeof document === 'undefined' && typeof self !== 'undefined' && !!self.postMessage;

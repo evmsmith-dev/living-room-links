@@ -101,7 +101,8 @@ function fit(slope, thing, tall, free, sure) {
     if (seen.length < 90) return;
     for (const run of runs)
       for (const rise of rises) {
-        if (rise / run > 1 || rise / run < 0.42) continue;
+        // steeper than this isn't a home staircase, but a couch with a wall behind it often looks so
+        if (rise / run > (sure ? 1 : 0.86) || rise / run < 0.42) continue;
         for (const off of offs) {
           let e = 0,
             count = 0;

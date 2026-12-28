@@ -219,17 +219,36 @@ const solid = (R) => {
   for (const f of R.map.fixes) if (SOLID.includes(f.kind)) for (const i of around(f.cells, 2)) m[i] = 1;
   return m;
 };
+// A phone's heights jump about from square to square, so tops are judged on the middle value of the squares around
+function level(R) {
+  if (R.level) return R.level;
+  const out = new Float32Array(N * N);
+  for (let i = N * 2 + 2; i < N * N - N * 2 - 2; i++) {
+    if (!R.thing[i]) continue;
+    const near = [];
+    for (let a = -2; a <= 2; a++)
+      for (let b = -2; b <= 2; b++) {
+        const j = i + a * N + b;
+        if (R.thing[j]) near.push(R.tall[j]);
+      }
+    near.sort((p, q) => p - q);
+    out[i] = near[near.length >> 1];
+  }
+  return (R.level = out);
+}
+const TOP = 0.95; // the highest top to tee off from
 function decks(R) {
   const flat = new Uint8Array(N * N),
-    no = solid(R);
+    no = solid(R),
+    tall = level(R);
   for (let i = N; i < N * N - N; i++) {
-    const h = R.tall[i];
+    const h = tall[i];
     if (
       R.thing[i] &&
       !no[i] &&
       h > 0.18 &&
-      h < 0.8 &&
-      [i - 1, i + 1, i - N, i + N].every((j) => !R.thing[j] || Math.abs(R.tall[j] - h) < 0.05)
+      h < TOP &&
+      [i - 1, i + 1, i - N, i + N].every((j) => !R.thing[j] || Math.abs(tall[j] - h) < 0.05)
     )
       flat[i] = 1;
   }
@@ -237,12 +256,12 @@ function decks(R) {
     .list.filter((c) => c.length * CELL * CELL > 0.13)
     .map((cells) => {
       const mark = new Uint8Array(N * N);
-      const hs = cells.map((i) => R.tall[i]).sort((a, b) => a - b);
+      const hs = cells.map((i) => tall[i]).sort((a, b) => a - b);
       const h = hs[hs.length >> 1];
       for (const i of cells) mark[i] = 1;
       // include the rim, which the flatness check drops
       for (const i of cells)
-        for (const j of [i - 1, i + 1, i - N, i + N]) if (R.thing[j] && Math.abs(R.tall[j] - h) < 0.12) mark[j] = 1;
+        for (const j of [i - 1, i + 1, i - N, i + N]) if (R.thing[j] && Math.abs(tall[j] - h) < 0.12) mark[j] = 1;
       const inside = signed(mark);
       const tee = cells.reduce((a, b) => (inside[b] > inside[a] ? b : a));
       return { h, inside, tee: centre(tee), room: inside[tee], id: R.things.id[tee] };
@@ -252,13 +271,14 @@ function decks(R) {
 // A couch seat the sensor has blurred into a slope: still a big enough area at seat height to land on
 function seats(R) {
   const band = new Uint8Array(N * N),
-    no = solid(R);
-  for (let i = 0; i < N * N; i++) if (R.thing[i] && !no[i] && R.tall[i] > 0.34 && R.tall[i] < 0.62) band[i] = 1;
+    no = solid(R),
+    tall = level(R);
+  for (let i = 0; i < N * N; i++) if (R.thing[i] && !no[i] && tall[i] > 0.34 && tall[i] < 0.62) band[i] = 1;
   return groups(band)
     .list.filter((c) => c.length * CELL * CELL > 0.28)
     .map((cells) => {
       const mark = new Uint8Array(N * N),
-        hs = cells.map((i) => R.tall[i]).sort((a, b) => a - b);
+        hs = cells.map((i) => tall[i]).sort((a, b) => a - b);
       for (const i of cells) mark[i] = 1;
       const inside = signed(mark),
         tee = cells.reduce((a, b) => (inside[b] > inside[a] ? b : a));
@@ -282,15 +302,17 @@ function dropHoles(R, rand) {
         go = (t) => [deck.tee[0] + d[0] * t, deck.tee[1] + d[1] * t];
       let edge = 0;
       while (edge < 1.6 && sample(deck.inside, ...go(edge)) > 0) edge += 0.03;
-      const land = go(edge + 0.45);
-      if (edge > 1.5 || sample(R.clear, ...land) < 0.25) continue;
+      // the edge of a real thing is smeared in the scan, so the first bare floor may be further out
+      const reach = [0.45, 0.6, 0.75].find((q) => sample(R.clear, ...go(edge + q)) >= 0.25);
+      if (edge > 1.5 || !reach) continue;
+      const land = go(edge + reach);
       let ok = true;
-      for (let t = edge; t < edge + 0.45; t += 0.05)
+      for (let t = edge; t < edge + reach; t += 0.05)
         if (R.things.id[at(...go(t))] >= 0 && R.things.id[at(...go(t))] !== deck.id) ok = false;
       if (!ok) continue;
       const w = walks(R.clear, at(...land));
       let best = null;
-      for (let n = 0; n < 60; n++) {
+      for (let n = 0; n < 400; n++) {
         const c = Math.floor(rand() * N * N),
           far = w.cost[c];
         if (R.clear[c] < 0.27 || !(far > 0.5 && far < 2.6)) continue;

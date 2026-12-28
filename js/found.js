@@ -69,6 +69,7 @@ export function stairsIn(R) {
   for (const f of fixes) if (f.kind !== 'stairs') for (const i of spread(f.cells, 2)) thing[i] = 0;
   const sure = fixes.find((f) => f.kind === 'stairs');
   const got = (sure && findStairs(thing, R.tall, R.free, sure)) || findStairs(thing, R.tall, R.free);
+  R.sawStairs = !!got; // seen afresh, not just remembered
   if (got) return got;
   // More scanning can blur stairs that were clear a moment ago. Keep them while there's still something there.
   const old = R.map.stairs;
@@ -139,6 +140,16 @@ export function nameThings(R, stairs) {
   for (const cells of band(R, skip, 0.7, 9)) for (const i of cells) mass[i] = area(cells);
   const name = (cells, from, to) => {
     if (cells.length < 4 || smear(R, cells, to)) return;
+    // A low strip joined to something bigger is the bottom of its blurred side
+    if (to < 0.2) {
+      const whole = R.things.list[R.things.id[cells[0]]]?.length || 0,
+        close = cells.filter((i) => {
+          for (let a = -4; a <= 4; a++)
+            for (let b = -4; b <= 4; b++) if (R.tall[i + a * N + b] >= to && R.thing[i + a * N + b]) return true;
+          return false;
+        });
+      if (whole > cells.length * 3 && close.length > cells.length * 0.6) return;
+    }
     const { kind, h } = guess(cells, R);
     // a few stray squares high up are noise
     if (h > 0.6 && area(cells) < 0.06) return;

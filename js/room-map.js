@@ -300,6 +300,17 @@ export class RoomMap {
         return [((c[0] - l) / l) * 150, ((c[1] - l) / l) * 150, ((c[2] - l) / l) * 150, l * 0.45];
       };
     for (const c of groups(odd).list) {
+      // One rug is one surface, even where part of it lies in shadow. So go by its commonest color.
+      const sorts = [[], [], [], [], [], []];
+      for (const i of c) sorts[patch[i]].push(i);
+      const main = sorts.reduce((p, q) => (q.length > p.length ? q : p)),
+        m = hue(mean(main));
+      for (const part of sorts) {
+        if (!part.length || part === main) continue;
+        const q = hue(mean(part));
+        // leave brightness out of it here
+        if (Math.hypot(m[0] - q[0], m[1] - q[1], m[2] - q[2]) < 45) for (const i of part) patch[i] = patch[main[0]];
+      }
       const a = hue(base),
         b = hue(mean(c));
       if (c.length * CELL * CELL < 0.25 || Math.hypot(...a.map((v, k) => v - b[k])) < 34)

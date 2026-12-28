@@ -878,3 +878,59 @@ test('a couch or bed against a tall wall of furniture gets its own name', () => 
   assert.ok(names.includes('bed') || names.includes('couch'), names.join());
   assert.ok(names.length <= 3, names.join());
 });
+// Shapes learned from scans of real rooms. The scans themselves are private, so these only imitate them.
+test('a couch with a wall behind it is never stairs', () => {
+  const r = seeded(6);
+  let wrong = 0;
+  for (let k = 0; k < 16; k++) {
+    const m = new RoomMap(),
+      steep = 0.88 + r() * 0.2;
+    for (let n = 0; n < 90000; n++) {
+      const t = -2.4 + r() * 4.2,
+        w = (r() - 0.5) * 3;
+      // smeared by the phone into one long slope: seat, back, then the wall
+      const h = t < 0 ? 0 : 0.2 + t * steep + 0.05 * Math.sin(t * 9);
+      if (h > 2.1) continue;
+      m.add(t, h + (r() + r() + r() - 1.5) * 0.06, w, null, 0.03);
+    }
+    if (stairsIn(m.read())) wrong++;
+  }
+  console.log(`  ${wrong} of 16 couches against a wall were taken for stairs`);
+  assert.equal(wrong, 0);
+});
+test('a rug partly in shadow is one surface', () => {
+  const m = new RoomMap(),
+    r = seeded(2);
+  for (let n = 0; n < 90000; n++) {
+    const x = (r() - 0.5) * 4,
+      z = (r() - 0.5) * 4,
+      // light on one side of the room, dark on the other
+      light = Math.max(0.16, Math.min(1, 0.6 + x * 0.55)),
+      c = Math.abs(x) < 0.9 && Math.abs(z) < 0.8 ? [130 * light, 146 * light, 170 * light + 8] : [148, 130, 108];
+    m.add(x, 0, z, c, 0.01);
+  }
+  const R = m.read(),
+    kinds = {};
+  for (let i = 0; i < R.patch.length; i++) if (R.free[i]) kinds[R.patch[i]] = (kinds[R.patch[i]] || 0) + 1;
+  assert.equal(Object.keys(kinds).filter((k) => k < 6).length, 1, JSON.stringify(kinds));
+  assert.ok(R.patch[at(-0.6, 0)] < 6 && R.patch[at(0.6, 0)] < 6);
+});
+test('a cluttered table with noisy heights can still be used', () => {
+  const m = new RoomMap(),
+    r = seeded(9);
+  for (let n = 0; n < 90000; n++) {
+    const x = (r() - 0.5) * 5,
+      z = (r() - 0.5) * 3.4,
+      // the edge fades to the floor, the top isn't level, and some squares hold a cup or a lamp
+      top = 0.76 + (x - 0.8) * 0.12,
+      h = x > 0.8 ? top : x > 0.6 ? (x - 0.6) * 3.8 : 0,
+      odd = x > 0.8 && Math.sin(Math.floor(x / 0.06) * 12.9 + Math.floor(z / 0.06) * 78.2) > 0.9 ? 0.4 : 0;
+    m.add(x, h + odd + (r() + r() + r() - 1.5) * 0.08, z, null, 0.02);
+  }
+  const { holes } = designCourse(m, 1, 4);
+  assert.ok(
+    holes.some((h) => h.kind === 'drop'),
+    holes.map((h) => h.kind).join(),
+  );
+  for (const h of holes) assert.ok(play(h), `${h.name} can be finished`);
+});
