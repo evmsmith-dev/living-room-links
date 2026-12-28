@@ -1028,3 +1028,17 @@ test('tiny specks never push the big furniture off the list of names', () => {
   assert.ok(found.length <= 12);
   assert.ok(found.some((f) => f.kind === 'couch') && found.some((f) => f.kind === 'shelf'));
 });
+
+test('the blurred foot of a wall is not called a table, but a real table is', () => {
+  const scan = (height) => {
+    const m = new RoomMap();
+    for (let z = -1.5; z < 1.5; z += 0.03)
+      for (let x = -1.5; x < 2.2; x += 0.03) for (let k = 0; k < 4; k++) m.add(x, height(x, z), z, [120, 90, 70]);
+    return nameThings(m.read(), null)
+      .filter((f) => f.h > 0.7)
+      .map((f) => f.kind);
+  };
+  // a couch-high ledge, then a slope up to the top of the wall
+  assert.ok(!scan((x) => (x < 0.6 ? 0 : x < 1 ? 0.45 : Math.min(1.8, 0.75 + (x - 1) * 0.6))).includes('table'));
+  assert.ok(scan((x, z) => (Math.abs(x) < 0.6 && Math.abs(z) < 0.4 ? 0.75 : x > 1.8 ? 1.8 : 0)).includes('table'));
+});

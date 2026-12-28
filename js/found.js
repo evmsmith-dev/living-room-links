@@ -92,6 +92,23 @@ function band(R, skip, from, to) {
 const smear = (R, cells, top) =>
   cells.filter((i) => sides(i).some((j) => R.thing[j] && R.tall[j] >= top)).length > cells.length * 0.3;
 
+// The lower half of a wall can look just like a table. If it blends into something taller and never meets open floor,
+// there's no telling, and no hole could use it anyway. So it gets no name.
+function likeWall(R, cells) {
+  const mine = new Set(cells);
+  let edge = 0,
+    up = 0,
+    open = 0;
+  for (const i of cells)
+    for (const j of sides(i)) {
+      if (mine.has(j)) continue;
+      edge++;
+      if (R.thing[j] && R.tall[j] >= 1.2) up++;
+      else if (R.free[j]) open++;
+    }
+  return up > edge * 0.35 && open < edge * 0.05;
+}
+
 function guess(cells, R) {
   const hs = cells.map((i) => R.tall[i]).sort((a, b) => a - b),
     q = (k) => hs[Math.floor((hs.length - 1) * k)],
@@ -157,6 +174,7 @@ export function nameThings(R, stairs) {
     if (h > 0.6 && area(cells) < 0.06) return;
     // a wall needs no name, and nor does part of something much bigger
     if (from > 1 && (area(cells) > 1.2 || mass[cells[0]] > area(cells) * 1.6)) return;
+    if (kind === 'table' && h > 0.7 && likeWall(R, cells)) return;
     add(cells, kind, h);
   };
   for (const [from, to] of [
