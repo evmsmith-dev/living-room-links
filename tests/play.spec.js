@@ -1,0 +1,242 @@
+// Opens the real game and plays it: a whole practice round, then AR on a pretend phone.
+import { test, expect } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { join, dirname } from 'node:path';
+import { pretendPhone } from './phone.js';
+
+let errors;
+test.beforeEach(({ page }) => {
+  errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+});
+test.afterEach(() => expect(errors).toEqual([]));
+
+// Puts the ball beside the cup and taps it in
+const tapIn = async (page) => {
+  await page.evaluate(() => {
+    const { S, putt } = window.lab,
+      h = S.holes[S.at],
+      q = h.path.findLast((p) => Math.hypot(p[0] - h.cup[0], p[1] - h.cup[1]) > 0.13);
+    Object.assign(S.ball, { x: q[0], z: q[1], y: 0 });
+    putt(Math.atan2(h.cup[0] - q[0], h.cup[1] - q[1]), 0.16);
+  });
+};
+const finishRound = async (page, from = 0) => {
+  const n = await page.evaluate(() => window.lab.S.holes.length);
+  for (let i = from; i < n; i++) {
+    await expect(page.locator('#holeNo')).toHaveText(String(i + 1));
+    for (let k = 0; k < 5; k++) {
+      await tapIn(page);
+      await page.waitForFunction(() => window.lab.S.phase !== 'roll', null, { timeout: 30_000 });
+      if (await page.evaluate(() => window.lab.S.phase === 'done')) break;
+    }
+    await page.locator('#next').click();
+  }
+  await expect(page.locator('#rows tr')).toHaveCount(n + 1);
+  return n;
+};
+
+test('a practice round, putting with a finger', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('#ar')).toBeHidden();
+  await page.getByRole('button', { name: 'Living room' }).click();
+  await page.waitForTimeout(1500);
+  const [x, y] = await page.evaluate(() => {
+    const v = window.lab.W.ballMesh.position.clone().project(window.lab.W.camera);
+    return [((v.x + 1) / 2) * innerWidth, ((1 - v.y) / 2) * innerHeight];
+  });
+  const before = await page.evaluate(() => ({ x: window.lab.S.ball.x, z: window.lab.S.ball.z }));
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y + 90, { steps: 4 });
+  await page.mouse.up();
+  await expect(page.locator('#strokes')).toHaveText('1');
+  await page.waitForFunction(() => window.lab.S.phase !== 'roll', null, { timeout: 30_000 });
+  // pulling back sends it toward the cup
+  const ok = await page.evaluate(({ x, z }) => {
+    const { S } = window.lab,
+      c = S.holes[0].cup;
+    return S.ball.in || Math.hypot(S.ball.x - c[0], S.ball.z - c[1]) < Math.hypot(x - c[0], z - c[1]) - 0.2;
+  }, before);
+  expect(ok).toBe(true);
+  if (await page.evaluate(() => window.lab.S.phase === 'done')) await page.locator('#next').click();
+  await finishRound(page, await page.evaluate(() => window.lab.S.scores.length));
+});
+
+test('moving the furniture redesigns the course', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Kitchen' }).click();
+  const paths = () => page.evaluate(() => JSON.stringify(window.lab.S.holes.map((h) => h.path)));
+  const before = await paths();
+  await page.getByRole('button', { name: 'Move furniture' }).click();
+  await page.waitForTimeout(2500);
+  const [x, y] = await page.evaluate(() => {
+    const v = window.lab.W.pieces[1].position.clone();
+    v.y = 0.73;
+    v.project(window.lab.W.camera);
+    return [((v.x + 1) / 2) * innerWidth, ((1 - v.y) / 2) * innerHeight];
+  });
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x - 70, y + 20, { steps: 5 });
+  await page.mouse.up();
+  await expect(page.locator('#tip')).toContainText('course changed', { timeout: 15_000 });
+  expect(await paths()).not.toBe(before);
+  await page.getByRole('button', { name: 'Play this' }).click();
+  await expect(page.locator('#strokes')).toHaveText('0');
+});
+
+test('AR: scan a room, play in it, turn the lights off, move a table', async ({ page }) => {
+  test.setTimeout(150_000);
+  const iwer = join(dirname(createRequire(import.meta.url).resolve('iwer/package.json')), 'build/iwer.min.js');
+  await page.addInitScript({ content: readFileSync(iwer, 'utf8') });
+  await page.goto('/');
+  await page.evaluate(pretendPhone);
+  await page.evaluate(() => (document.getElementById('ar').hidden = false));
+  await page.getByRole('button', { name: 'Play in my room' }).click();
+  await expect(page.locator('#scan')).toBeVisible();
+  await page.evaluate(() => window.phone.stand(-1.6, 1.2, -1.2, 0.4));
+  await page.getByRole('button', { name: 'This is the floor' }).click();
+  // Walk about, looking around
+  const lookAround = async () => {
+    for (const [x, z] of [
+      [-1.3, 1.3],
+      [1.5, 1.3],
+      [1.7, -0.9],
+      [-1.7, -0.7],
+    ])
+      for (let a = 0; a < 6; a++) {
+        const k = (a * Math.PI) / 3;
+        await page.evaluate((v) => window.phone.stand(...v), [x, z, x + Math.sin(k) * 1.3, z + Math.cos(k) * 1.3]);
+        await page.waitForTimeout(700);
+      }
+  };
+  await lookAround();
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/ar-scan.png` });
+
+  // Compare what it learned with the real room
+  const learned = await page.evaluate(() => {
+    const { phone, lab } = window,
+      { THREE } = phone,
+      R = lab.map.read(),
+      toWorld = lab.W.root.matrixWorld,
+      toRoom = phone.roomToWorld.clone().invert();
+    const n = 200;
+    let floorOk = 0,
+      floorAll = 0,
+      thingOk = 0,
+      thingAll = 0,
+      red = 0,
+      redAll = 0;
+    for (let i = 0; i < n * n; i++) {
+      if (!R.free[i] && !R.thing[i]) continue;
+      const p = new THREE.Vector3(((i % n) + 0.5) * 0.06 - 6, 0, (Math.floor(i / n) + 0.5) * 0.06 - 6)
+          .applyMatrix4(toWorld)
+          .applyMatrix4(toRoom),
+        j = Math.floor((p.z + 6) / 0.06) * n + Math.floor((p.x + 6) / 0.06);
+      if (R.free[i]) {
+        floorAll++;
+        if (phone.real.isFloor(j)) floorOk++;
+        if (phone.real.isFloor(j) && phone.real.r[j] > 190 && phone.real.g[j] < 60) {
+          redAll++;
+          if (R.patch[i] === 1) red++;
+        }
+      } else {
+        thingAll++;
+        if ([j, j + 1, j - 1, j + n, j - n].some((q) => phone.real.isThing(q))) thingOk++;
+      }
+    }
+    return {
+      floor: floorOk / floorAll,
+      area: floorAll * 0.0036,
+      things: thingOk / thingAll,
+      rug: red / redAll,
+      floorY: lab.W.root.position.y,
+      reads: phone.depthReads,
+      pictures: phone.pictures,
+    };
+  });
+  console.log('  learned', JSON.stringify(learned));
+  expect(learned.floor).toBeGreaterThan(0.93);
+  expect(learned.things).toBeGreaterThan(0.85);
+  expect(learned.area).toBeGreaterThan(8);
+  expect(learned.rug).toBeGreaterThan(0.7);
+  expect(Math.abs(learned.floorY + 1.45)).toBeLessThan(0.03);
+
+  await page.getByRole('button', { name: 'Build my course' }).click();
+  await expect(page.locator('#play')).toBeVisible({ timeout: 20_000 });
+  const holes = await page.evaluate(() => window.lab.S.holes.map((h) => `${h.name} (${h.themeName}): ${h.why}`));
+  console.log('  ' + holes.join('\n  '));
+  expect(holes.length).toBeGreaterThanOrEqual(4);
+
+  // Stand behind the ball and putt by pulling back anywhere on the screen
+  const behind = () =>
+    page.evaluate(() => {
+      const { S, W } = window.lab,
+        { THREE, stand, roomToWorld } = window.phone,
+        h = S.holes[S.at],
+        b = S.ball,
+        q = h.path[14],
+        l = Math.hypot(b.x - q[0], b.z - q[1]),
+        go = (x, z) =>
+          new THREE.Vector3(x, 0, z).applyMatrix4(W.root.matrixWorld).applyMatrix4(roomToWorld.clone().invert()),
+        e = go(b.x + ((b.x - q[0]) / l) * 1.1, b.z + ((b.z - q[1]) / l) * 1.1),
+        t = go(q[0], q[1]);
+      stand(e.x, e.z, t.x, t.z);
+    });
+  await behind();
+  await page.waitForTimeout(1500);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/ar-play.png` });
+  await page.mouse.move(200, 380);
+  await page.mouse.down();
+  await page.mouse.move(200, 470, { steps: 4 });
+  await page.mouse.up();
+  await expect(page.locator('#strokes')).toHaveText('1');
+  await page.waitForFunction(() => window.lab.S.phase !== 'roll', null, { timeout: 40_000 });
+  expect(
+    await page.evaluate(
+      () =>
+        window.lab.S.ball.in ||
+        window.lab.field(window.lab.S.holes[0], window.lab.S.holes[0].s, window.lab.S.ball.x, window.lab.S.ball.z) >
+          0.25,
+    ),
+  ).toBe(true);
+
+  // Lights off, lights on
+  await page.evaluate(() => (window.phone.light = 0.15));
+  await page.waitForFunction(() => window.lab.W.things.night, null, { timeout: 20_000 });
+  await page.waitForTimeout(1200);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/ar-night.png` });
+  await page.evaluate(() => (window.phone.light = 1));
+  await page.waitForFunction(() => !window.lab.W.things.night, null, { timeout: 20_000 });
+
+  // Move the coffee table for real, then scan again
+  if (await page.evaluate(() => window.lab.S.phase === 'done')) await page.locator('#next').click();
+  await page.evaluate(() => {
+    window.phone.room.things[1].x = -1;
+    window.phone.room.things[1].z = 0.6;
+    window.phone.changeRoom();
+  });
+  await page.getByRole('button', { name: 'Scan again' }).click();
+  await lookAround();
+  await page.getByRole('button', { name: 'Build my course' }).click();
+  await expect(page.locator('#play')).toBeVisible({ timeout: 20_000 });
+  const clear = await page.evaluate(() => {
+    const { S, W } = window.lab,
+      { THREE, roomToWorld, real } = window.phone,
+      m = roomToWorld.clone().invert().multiply(W.root.matrixWorld);
+    return S.holes
+      .filter((h) => h.kind !== 'drop')
+      .every((h) =>
+        h.path.every(([x, z]) => {
+          const p = new THREE.Vector3(x, 0, z).applyMatrix4(m);
+          return !real.isThing(Math.floor((p.z + 6) / 0.06) * 200 + Math.floor((p.x + 6) / 0.06));
+        }),
+      );
+  });
+  expect(clear).toBe(true);
+
+  await page.getByRole('button', { name: 'Leave' }).click();
+  await expect(page.locator('#start')).toBeVisible();
+});

@@ -1,0 +1,1047 @@
+// Draws the course, the practice rooms and everything that grows out of the furniture.
+import * as THREE from './vendor/three.js';
+import { N, CELL, centre, at, sample } from './room-map.js';
+import { field, FINE, CUP, BALL } from './course.js';
+import { ground, bump, slope, swing, doorShut, sliderAt } from './physics.js';
+
+const { RoundedBoxGeometry, mergeGeometries } = THREE;
+export const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
+export const renderer = new THREE.WebGLRenderer({
+  canvas: document.getElementById('view'),
+  antialias: true,
+  alpha: true,
+});
+renderer.shadowMap.enabled = true;
+renderer.xr.enabled = true;
+renderer.xr.setReferenceSpaceType('local');
+export const scene = new THREE.Scene(),
+  camera = new THREE.PerspectiveCamera(50, 1, 0.02, 40),
+  root = new THREE.Group(); // the room, with its floor at zero. In AR this follows the real floor.
+scene.add(root);
+const sky = new THREE.HemisphereLight('#fff6e6', '#8a90b8', 2.1),
+  sun = new THREE.DirectionalLight('#fff1d6', 2.6);
+sun.castShadow = true;
+sun.shadow.mapSize.set(1024, 1024);
+sun.shadow.bias = -0.0006;
+sun.shadow.normalBias = 0.01;
+Object.assign(sun.shadow.camera, { left: -3.2, right: 3.2, top: 3.2, bottom: -3.2, near: 0.5, far: 9 });
+sun.position.set(1.6, 4.6, 1.2);
+root.add(sky, sun, sun.target);
+export function size() {
+  if (renderer.xr.isPresenting) return;
+  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+  renderer.setSize(innerWidth, innerHeight, false);
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+}
+addEventListener('resize', size);
+size();
+
+// ---- The six surfaces ----
+const paper = (base, ink) => {
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const g = c.getContext('2d');
+  g.fillStyle = base;
+  g.fillRect(0, 0, 256, 256);
+  let n = 5;
+  const r = () => (n = (n * 16807) % 2147483647) / 2147483647;
+  ink(g, r);
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+};
+const wave = (g, y, h, amp, turns = 2) => {
+  g.beginPath();
+  for (let x = -8; x <= 264; x += 8) g.lineTo(x, y + Math.sin((x / 256) * Math.PI * 2 * turns) * amp);
+  g.lineWidth = h;
+  g.stroke();
+};
+const SURFACE = [
+  paper('#f0c876', (g, r) => {
+    g.strokeStyle = '#dca955';
+    for (let y = 16; y < 256; y += 32) wave(g, y, 5, 6);
+    g.fillStyle = '#fbe3a6';
+    for (let i = 0; i < 160; i++) g.fillRect(r() * 256, r() * 256, 2, 2);
+  }),
+  paper('#5a1d1d', (g, r) => {
+    g.lineJoin = 'round';
+    for (const [c, w] of [
+      ['#e8402a', 20],
+      ['#ff9a2e', 10],
+      ['#ffe27a', 3],
+    ]) {
+      g.strokeStyle = c;
+      wave(g, 40, w, 18, 1);
+      wave(g, 168, w, -22, 1);
+      g.lineWidth = w;
+      for (const [x, a, b] of [
+        [60, 50, 160],
+        [190, 30, 180],
+        [130, 176, 296],
+        [130, -80, 40],
+      ]) {
+        g.beginPath();
+        g.moveTo(x, a);
+        g.lineTo(x + 20, (a + b) / 2);
+        g.lineTo(x - 6, b);
+        g.stroke();
+      }
+    }
+    r();
+  }),
+  paper('#2f86d8', (g) => {
+    g.strokeStyle = '#58aaf0';
+    for (let y = 16; y < 256; y += 64) wave(g, y, 12, 10);
+    g.strokeStyle = '#d9f1ff';
+    for (let y = 48; y < 256; y += 64) wave(g, y, 4, -8);
+  }),
+  paper('#45ab55', (g, r) => {
+    g.fillStyle = '#58bd63';
+    g.fillRect(0, 0, 256, 128);
+    for (let i = 0; i < 700; i++) {
+      g.fillStyle = r() < 0.5 ? '#3b9a4c' : '#74cf78';
+      g.fillRect(r() * 256, r() * 256, 2, 6);
+    }
+  }),
+  paper('#2a1f66', (g, r) => {
+    g.fillStyle = '#4a35a0';
+    for (let i = 0; i < 7; i++) {
+      g.beginPath();
+      g.arc(30 + r() * 196, 30 + r() * 196, 12 + r() * 18, 0, 7);
+      g.fill();
+    }
+    for (let i = 0; i < 70; i++) {
+      g.fillStyle = ['#fff', '#ffd23f', '#9fd8ff'][i % 3];
+      const s = 1.5 + r() * 4;
+      g.fillRect(r() * 250, r() * 250, s, s);
+    }
+  }),
+  paper('#d4eef8', (g, r) => {
+    g.strokeStyle = '#ffffff';
+    for (let i = 0; i < 16; i++) {
+      g.lineWidth = 1 + r() * 5;
+      g.beginPath();
+      const x = r() * 256,
+        y = r() * 256;
+      g.moveTo(x, y);
+      g.lineTo(x + 60 * r(), y + 60 - 120 * r());
+      g.stroke();
+    }
+    g.strokeStyle = '#a5d3e6';
+    g.lineWidth = 2;
+    wave(g, 90, 2, 20, 1);
+    wave(g, 210, 2, -26, 1);
+  }),
+];
+const SHINE = [0.95, 0.6, 0.25, 0.95, 0.6, 0.12];
+const surfaces = SURFACE.map(
+  (map, i) =>
+    new THREE.MeshStandardMaterial({
+      map,
+      roughness: SHINE[i],
+      emissive: '#fff',
+      emissiveMap: map,
+      emissiveIntensity: 0,
+      side: THREE.DoubleSide,
+    }),
+);
+const RAILS = [
+  ['#e8402a', '#fff7e6'],
+  ['#2b1a1f', '#ff9a2e'],
+  ['#1f3fb8', '#f4fbff'],
+  ['#fdfdf8', '#e8402a'],
+  ['#ffd23f', '#4a35a0'],
+  ['#2f86d8', '#ffffff'],
+];
+
+const solid = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, flatShading: true }),
+  glow = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, emissive: '#fff', emissiveIntensity: 0 });
+// Lets glowing things shine in their own colour
+glow.onBeforeCompile = (s) =>
+  (s.fragmentShader = s.fragmentShader.replace(
+    '#include <emissivemap_fragment>',
+    'totalEmissiveRadiance *= vColor.rgb;',
+  ));
+const lit = glow.clone();
+lit.onBeforeCompile = glow.onBeforeCompile;
+
+const M = new THREE.Matrix4(),
+  Q = new THREE.Quaternion(),
+  E = new THREE.Euler();
+// One coloured piece, ready to be merged with others
+function part(geo, color, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = sx, sz = sx) {
+  const g = geo.index ? geo.toNonIndexed() : geo.clone();
+  g.applyMatrix4(
+    M.compose(new THREE.Vector3(x, y, z), Q.setFromEuler(E.set(rx, ry, rz)), new THREE.Vector3(sx, sy, sz)),
+  );
+  const c = new THREE.Color(color),
+    n = g.attributes.position.count,
+    a = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) c.toArray(a, i * 3);
+  g.setAttribute('color', new THREE.BufferAttribute(a, 3));
+  g.deleteAttribute('uv');
+  return g;
+}
+const merged = (list, mat, shadow = true) => {
+  if (!list.length) return new THREE.Group();
+  const m = new THREE.Mesh(mergeGeometries(list), mat);
+  m.castShadow = shadow;
+  m.receiveShadow = true;
+  return m;
+};
+const box = new THREE.BoxGeometry(1, 1, 1),
+  cone = new THREE.ConeGeometry(1, 1, 6),
+  ball = new THREE.IcosahedronGeometry(1, 1),
+  stick = new THREE.CylinderGeometry(1, 1, 1, 7),
+  gem = new THREE.OctahedronGeometry(1),
+  dome = new THREE.SphereGeometry(1, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2),
+  round = new THREE.CylinderGeometry(1, 1, 1, 24);
+
+// ---- What grows beside the course ----
+const GROW = [
+  (o, _, x, z, k) => {
+    const h = 0.08 + k * 0.1;
+    o.push(
+      part(stick, '#2f8f4e', x, h / 2, z, 0, 0, 0, 0.022, h, 0.022),
+      part(ball, '#2f8f4e', x, h, z, 0, 0, 0, 0.022),
+    );
+    if (k > 0.4)
+      o.push(
+        part(stick, '#3aa65d', x + 0.03, h * 0.55, z, 0, 0, 1.57, 0.013, 0.05, 0.013),
+        part(stick, '#3aa65d', x + 0.05, h * 0.7, z, 0, 0, 0, 0.013, 0.06, 0.013),
+      );
+    else o.push(part(ball, '#ff6f91', x, h + 0.022, z, 0, 0, 0, 0.012));
+  },
+  (o, l, x, z, k) => {
+    o.push(part(cone, '#3a2529', x, 0.05 + k * 0.03, z, 0, k * 6, 0, 0.055, 0.1 + k * 0.06, 0.055));
+    l.push(part(ball, '#ff8a1f', x, 0.1 + k * 0.06, z, 0, 0, 0, 0.018, 0.014, 0.018));
+  },
+  (o, _, x, z, k) => {
+    for (let i = 0; i < 3; i++) {
+      const h = 0.1 + ((k * 7 + i * 0.37) % 1) * 0.1,
+        a = i * 2.1 + k * 6;
+      o.push(
+        part(stick, '#4f9b52', x + Math.cos(a) * 0.018, h / 2, z + Math.sin(a) * 0.018, 0, 0, 0, 0.004, h, 0.004),
+        part(stick, '#8a5230', x + Math.cos(a) * 0.018, h, z + Math.sin(a) * 0.018, 0, 0, 0, 0.009, 0.035, 0.009),
+      );
+    }
+  },
+  (o, _, x, z, k) => {
+    const c = ['#e8402a', '#ffd23f', '#fdfdf8', '#f07fb0'][Math.floor(k * 4)];
+    for (let i = 0; i < 3; i++) {
+      const a = i * 2.1 + k * 6,
+        px = x + Math.cos(a) * 0.028,
+        pz = z + Math.sin(a) * 0.028,
+        h = 0.05 + ((k * 5 + i * 0.4) % 1) * 0.05;
+      o.push(
+        part(stick, '#2f8f4e', px, h / 2, pz, 0, 0, 0, 0.003, h, 0.003),
+        part(ball, c, px, h, pz, 0, 0, 0, 0.018, 0.01, 0.018),
+        part(ball, '#f5a623', px, h + 0.008, pz, 0, 0, 0, 0.007),
+      );
+    }
+  },
+  (_, l, x, z, k) =>
+    l.push(
+      part(
+        gem,
+        ['#ffd23f', '#9fd8ff', '#ff8fc7'][Math.floor(k * 3)],
+        x,
+        0.08 + k * 0.16,
+        z,
+        k,
+        k * 5,
+        0,
+        0.014 + k * 0.014,
+      ),
+    ),
+  (o, l, x, z, k) => {
+    for (let i = 0; i < 3; i++) {
+      const h = 0.07 + ((k * 3 + i * 0.35) % 1) * 0.1;
+      (i ? o : l).push(
+        part(
+          cone,
+          i ? '#8fd0ea' : '#c9f0ff',
+          x + (i - 1) * 0.026,
+          h / 2,
+          z + ((i * 7) % 3) * 0.012,
+          0.15 * (i - 1),
+          i,
+          0.25 * (1 - i),
+          0.018,
+          h,
+          0.018,
+        ),
+      );
+    }
+  },
+];
+// ---- What climbs the real furniture. ax, az points away from the furniture. ----
+const CLIMB = [
+  (o, _, x, z, h, k, ax, az) => {
+    for (let y = 0.08, i = 0; y < h * (0.5 + k * 0.5); y += 0.085, i++)
+      o.push(
+        part(
+          ball,
+          i % 2 ? '#3aa65d' : '#2f8f4e',
+          x + ax * 0.015 + az * 0.025 * Math.sin(i * 2),
+          y,
+          z + az * 0.015 - ax * 0.025 * Math.sin(i * 2),
+          0,
+          Math.atan2(ax, az),
+          0,
+          0.036,
+          0.05,
+          0.016,
+        ),
+      );
+  },
+  (_, l, x, z, h, k, ax, az) => {
+    const a = Math.atan2(ax, az);
+    for (let y = 0.03, i = 0; y < h * (0.4 + k * 0.6); y += 0.07, i++)
+      l.push(
+        part(
+          box,
+          i % 3 ? '#ff6a1f' : '#ffc23a',
+          x + az * 0.02 * Math.sin(i * 1.7 + k),
+          y,
+          z - ax * 0.02 * Math.sin(i * 1.7 + k),
+          0,
+          a,
+          0.3 * Math.sin(i * 2.1),
+          0.022,
+          0.078,
+          0.01,
+        ),
+      );
+  },
+  (o, l, x, z, h, k, ax, az) => {
+    const a = Math.atan2(ax, az),
+      w = 0.05 + k * 0.05;
+    o.push(
+      part(box, '#3f95e4', x, h / 2, z, 0, a, 0, w, h, 0.012),
+      part(ball, '#f4fbff', x + ax * 0.03, 0.015, z + az * 0.03, 0, 0, 0, 0.05, 0.02, 0.035),
+    );
+    l.push(part(box, '#d9f1ff', x + ax * 0.008, h / 2, z + az * 0.008, 0, a, 0, w * 0.22, h, 0.006));
+  },
+  (o, _, x, z, h, k, ax, az) => {
+    const a = Math.atan2(ax, az);
+    for (let y = 0.03, i = 0; y < h * (0.55 + k * 0.45); y += 0.045, i++) {
+      const s = Math.sin(i * 1.1 + k * 6) * 0.03;
+      o.push(part(ball, i % 2 ? '#2f8f4e' : '#5fbf62', x + az * s, y, z - ax * s, 0, a, i, 0.03, 0.02, 0.01));
+      if (i % 5 === 3)
+        o.push(part(ball, '#f07fb0', x + az * s + ax * 0.012, y + 0.01, z - ax * s + az * 0.012, 0, 0, 0, 0.014));
+    }
+  },
+  (_, l, x, z, h, k) => {
+    for (let y = 0.12 + k * 0.1, i = 0; y < h; y += 0.17, i++)
+      l.push(
+        part(
+          gem,
+          ['#ffd23f', '#9fd8ff', '#ff8fc7'][i % 3],
+          x + Math.sin(i * 3 + k * 9) * 0.03,
+          y,
+          z + Math.cos(i * 3) * 0.03,
+          k,
+          i,
+          0,
+          0.018,
+        ),
+      );
+  },
+  (o, l, x, z, h, k) => {
+    const n = 0.12 + k * Math.min(0.3, h * 0.6);
+    o.push(part(cone, '#a9def2', x, h - n / 2, z, Math.PI, 0, 0, 0.022, n, 0.022));
+    l.push(part(cone, '#dff7ff', x + 0.03, h - n * 0.3, z + 0.01, Math.PI, 0, 0, 0.014, n * 0.6, 0.014));
+    o.push(part(cone, '#8fd0ea', x, 0.04, z, 0, k * 5, 0, 0.026, 0.08, 0.026));
+  },
+];
+
+// Cuts each grid square where the shape's edge crosses it
+function outline(h, f) {
+  const tris = [],
+    edges = [],
+    P = (i, j) => ({ x: h.x0 + i * FINE, z: h.z0 + j * FINE, v: f[j * h.nx + i] });
+  const cut = (a, b) => {
+    const t = a.v / (a.v - b.v);
+    return { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t, v: 0 };
+  };
+  for (let j = 0; j < h.nz - 1; j++)
+    for (let i = 0; i < h.nx - 1; i++) {
+      const q = [P(i, j), P(i, j + 1), P(i + 1, j + 1), P(i + 1, j)];
+      if (q.every((p) => p.v <= 0)) continue;
+      for (const t of [
+        [q[0], q[1], q[2]],
+        [q[0], q[2], q[3]],
+      ]) {
+        const out = [],
+          rim = [];
+        for (let k = 0; k < 3; k++) {
+          const a = t[k],
+            b = t[(k + 1) % 3];
+          if (a.v > 0) out.push(a);
+          if (a.v > 0 !== b.v > 0) {
+            const c = cut(a, b);
+            out.push(c);
+            rim.push(c);
+          }
+        }
+        for (let k = 2; k < out.length; k++) tris.push([out[0], out[k - 1], out[k]]);
+        if (rim.length === 2) edges.push(rim);
+      }
+    }
+  return { tris, edges };
+}
+
+const LIFT = 0.012;
+let roomGroup = null; // the practice room, when there is one
+let shown = null;
+export const things = { hole: null, night: false, dark: 0 };
+export function clearHole() {
+  if (!shown) return;
+  root.remove(shown.group);
+  shown.group.traverse((o) => o.isMesh && !o.userData.keep && o.geometry.dispose());
+  shown = null;
+}
+export function showHole(h, R) {
+  clearHole();
+  const group = new THREE.Group(),
+    grown = new THREE.Group(),
+    rnd = (n) => Math.abs(Math.sin(n * 127.1 + h.number * 31.7) * 43758.5453) % 1;
+  // fairway, with a hole cut for the cup
+  const cutF = h.d.map((d, k) =>
+    Math.min(d, Math.hypot(h.x0 + (k % h.nx) * FINE - h.cup[0], h.z0 + Math.floor(k / h.nx) * FINE - h.cup[1]) - CUP),
+  );
+  const pos = [[], [], [], [], [], []],
+    uv = [[], [], [], [], [], []];
+  // Each surface gets its own piece, with the border between two surfaces rounded off
+  for (const s of new Set(h.surf)) {
+    let edge = Float32Array.from(h.surf, (v) => (v === s ? 1 : -1));
+    if (edge.some((v) => v < 0))
+      for (let n = 0; n < 5; n++) {
+        const o = edge.slice();
+        for (let j = 1; j < h.nz - 1; j++)
+          for (let i = 1; i < h.nx - 1; i++) {
+            const k = j * h.nx + i;
+            o[k] = (edge[k] * 2 + edge[k - 1] + edge[k + 1] + edge[k - h.nx] + edge[k + h.nx]) / 6;
+          }
+        edge = o;
+      }
+    const shape = cutF.map((v, k) => Math.min(v, edge[k] * 0.1));
+    for (const t of outline(h, shape).tris)
+      for (const p of t) {
+        pos[s].push(p.x, ground(h, p.x, p.z) + LIFT, p.z);
+        const along = field(h, h.s, p.x, p.z);
+        uv[s].push((s === 2 ? p.x + p.z : p.x) / 0.55, (s === 2 || s === 3 ? along : p.z) / 0.55);
+      }
+  }
+  pos.forEach((p, s) => {
+    if (!p.length) return;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv[s], 2));
+    g.computeVertexNormals();
+    const m = new THREE.Mesh(g, surfaces[s]);
+    m.receiveShadow = true;
+    group.add(m);
+  });
+  // rails
+  const rp = [],
+    rc = [],
+    solids = [],
+    lights = [],
+    paintA = new THREE.Color(),
+    wood = new THREE.Color('#ffd23f'),
+    dF = (x, z) => field(h, h.d, x, z);
+  let run = 0,
+    count = 0;
+  const [ca, cb] = RAILS[h.theme];
+  for (const [a, b] of outline(h, h.d).edges) {
+    const mx = (a.x + b.x) / 2,
+      mz = (a.z + b.z) / 2,
+      real = field(h, h.real, mx, mz) < 0.03,
+      top = real ? 0.075 : 0.045,
+      s = field(h, h.s, mx, mz);
+    paintA.set(Math.floor(s / 0.14) % 2 ? ca : cb);
+    if (real) paintA.copy(wood).offsetHSL(0, 0, Math.floor(s / 0.14) % 2 ? 0 : -0.07);
+    const q = [a, b].map((p) => {
+      const g = slope(dF, p.x, p.z),
+        l = Math.hypot(...g) || 1,
+        y = ground(h, p.x, p.z);
+      return { x: p.x, z: p.z, ox: p.x - (g[0] / l) * 0.026, oz: p.z - (g[1] / l) * 0.026, y };
+    });
+    const [u, v] = q,
+      quad = (A, B, C, D) => {
+        for (const p of [A, B, C, A, C, D]) {
+          rp.push(...p);
+          rc.push(paintA.r, paintA.g, paintA.b);
+        }
+      };
+    const lo = Math.min(u.y, v.y) - 0.002;
+    quad([u.x, lo, u.z], [v.x, lo, v.z], [v.x, v.y + top, v.z], [u.x, u.y + top, u.z]);
+    quad([u.x, u.y + top, u.z], [v.x, v.y + top, v.z], [v.ox, v.y + top, v.oz], [u.ox, u.y + top, u.oz]);
+    quad([u.ox, u.y + top, u.oz], [v.ox, v.y + top, v.oz], [v.ox, lo, v.oz], [u.ox, lo, u.oz]);
+    // plant something every so often
+    run += Math.hypot(a.x - b.x, a.z - b.z);
+    if (run > 0.16) {
+      run = 0;
+      const k = rnd(++count),
+        ax = (q[0].x - q[0].ox) / 0.026,
+        az = (q[0].z - q[0].oz) / 0.026;
+      if (real) {
+        let y = 0;
+        for (let e = 0.05; e < 0.2; e += 0.03) {
+          const i = at(mx - ax * e, mz - az * e);
+          if (i >= 0 && R.thing[i]) y = Math.max(y, R.tall[i]);
+        }
+        if (y > 0.1 && !(h.plat && field(h, h.plat, mx, mz) > -0.12)) {
+          // find the face of the furniture
+          let e = 0.02;
+          while (e < 0.12 && sample(R.clear, mx - ax * e, mz - az * e) > 0.005) e += 0.01;
+          CLIMB[h.theme](
+            solids,
+            lights,
+            mx - ax * e,
+            mz - az * e,
+            Math.min(y, roomGroup && y > 1.8 ? 0.25 : 1.1),
+            k,
+            ax,
+            az,
+          );
+        }
+      } else {
+        const e = 0.08 + k * 0.08,
+          x = mx - ax * e,
+          z = mz - az * e;
+        if (dF(x, z) < -0.05 && sample(R.clear, x, z) > 0.05) GROW[h.theme](solids, lights, x, z, k);
+      }
+    }
+  }
+  const rg = new THREE.BufferGeometry();
+  rg.setAttribute('position', new THREE.Float32BufferAttribute(rp, 3));
+  rg.setAttribute('color', new THREE.Float32BufferAttribute(rc, 3));
+  rg.computeVertexNormals();
+  const rails = new THREE.Mesh(rg, lit);
+  lit.side = THREE.DoubleSide;
+  rails.castShadow = rails.receiveShadow = true;
+  group.add(rails);
+  grown.add(merged(solids, solid), merged(lights, glow, false));
+  group.add(grown);
+  // cup and flag
+  const cupY = ground(h, ...h.cup) + LIFT;
+  const pit = new THREE.Mesh(
+    new THREE.CylinderGeometry(CUP, CUP, 0.12, 28, 1, true),
+    new THREE.MeshStandardMaterial({ color: '#2c3344', side: THREE.BackSide }),
+  );
+  pit.position.set(h.cup[0], cupY - 0.06, h.cup[1]);
+  const base = new THREE.Mesh(new THREE.CircleGeometry(CUP, 28), new THREE.MeshStandardMaterial({ color: '#171c28' }));
+  base.rotation.x = -Math.PI / 2;
+  base.position.set(h.cup[0], cupY - 0.12, h.cup[1]);
+  const rim = new THREE.Mesh(
+    new THREE.RingGeometry(CUP - 0.002, CUP + 0.012, 36),
+    new THREE.MeshStandardMaterial({ color: '#fff', emissive: '#fff', emissiveIntensity: 0.25 }),
+  );
+  rim.rotation.x = -Math.PI / 2;
+  rim.position.set(h.cup[0], cupY + 0.002, h.cup[1]);
+  const flag = new THREE.Group(),
+    cloth = new THREE.PlaneGeometry(0.2, 0.13, 8, 1);
+  cloth.translate(0.1, 0, 0);
+  const pole = new THREE.Mesh(stick, new THREE.MeshStandardMaterial({ color: '#fdfdf8' }));
+  pole.userData.keep = true;
+  pole.scale.set(0.006, 0.62, 0.006);
+  pole.position.y = 0.2;
+  const sheet = new THREE.Mesh(
+    cloth,
+    new THREE.MeshStandardMaterial({
+      map: flagNumber(h.number),
+      side: THREE.DoubleSide,
+      roughness: 0.9,
+      emissive: '#e8402a',
+      emissiveIntensity: 0.15,
+    }),
+  );
+  sheet.position.y = 0.44;
+  flag.add(pole, sheet);
+  pole.castShadow = sheet.castShadow = true;
+  flag.position.set(h.cup[0], cupY, h.cup[1]);
+  group.add(pit, base, rim, flag);
+  if (roomGroup) {
+    // A practice floor is solid, so paint the cup's shadow just above it
+    const dark = new THREE.Mesh(new THREE.CircleGeometry(CUP, 28), new THREE.MeshBasicMaterial({ color: '#1b2130' }));
+    dark.rotation.x = -Math.PI / 2;
+    dark.position.set(h.cup[0], cupY - 0.002, h.cup[1]);
+    group.add(dark);
+  }
+  // moving parts
+  const moving = h.parts.map((o) => {
+    const g = new THREE.Group(),
+      list = [];
+    if (o.type === 'peg') {
+      list.push(
+        part(round, '#fdfdf8', 0, 0.03, 0, 0, 0, 0, o.r * 0.62, 0.06, o.r * 0.62),
+        part(dome, '#e8402a', 0, 0.05, 0, 0, 0, 0, o.r * 1.25, o.r * 0.95, o.r * 1.25),
+      );
+      for (let i = 0; i < 4; i++)
+        list.push(
+          part(
+            ball,
+            '#fff',
+            Math.cos(i * 1.6) * o.r * 0.75,
+            0.05 + o.r * 0.68,
+            Math.sin(i * 1.6) * o.r * 0.75,
+            0,
+            0,
+            0,
+            0.008,
+          ),
+        );
+      g.position.set(o.p[0], ground(h, ...o.p) + LIFT, o.p[1]);
+    } else if (o.type === 'slider') {
+      // a robot vacuum on patrol
+      const r = o.r;
+      list.push(
+        part(round, '#262c3d', 0, 0.022, 0, 0, 0, 0, r, 0.03, r),
+        part(round, '#fdfdf8', 0, 0.04, 0, 0, 0, 0, r * 0.86, 0.012, r * 0.86),
+        part(round, '#e8402a', 0, 0.048, 0, 0, 0, 0, r * 0.3, 0.01, r * 0.3),
+      );
+      for (const s of [-1, 1])
+        list.push(
+          part(ball, '#fff', s * 0.02, 0.055, r * 0.55, 0, 0, 0, 0.013),
+          part(ball, '#141d3d', s * 0.02, 0.058, r * 0.55 + 0.009, 0, 0, 0, 0.007),
+        );
+    } else {
+      const [l, r] = o.sides;
+      g.position.set(o.p[0], ground(h, ...o.p) + LIFT, o.p[1]);
+      g.rotation.y = Math.atan2(o.dir[0], o.dir[1]);
+      // local x runs across the fairway (right side is +x), local z along it
+      const wall = (x0, x1, y, c, d = 0.044) =>
+        list.push(part(box, c, (x0 + x1) / 2, y / 2, 0, 0, 0, 0, Math.max(0.01, x1 - x0), y, d));
+      const a = -r,
+        b = l; // the drawing is mirrored from the rules' left and right
+      if (o.style === 'windmill') {
+        wall(a, -o.open, 0.09, '#fdfdf8');
+        wall(o.open, b, 0.09, '#fdfdf8');
+        for (const s of [-1, 1])
+          list.push(part(box, '#f2ead7', s * (o.open + 0.03), 0.1, 0, 0, 0, s * 0.06, 0.06, 0.2, 0.12));
+        list.push(
+          part(new THREE.CylinderGeometry(0.075, 0.125, 0.24, 8), '#f2ead7', 0, 0.31, 0),
+          part(new THREE.ConeGeometry(0.115, 0.12, 8), '#1f3fb8', 0, 0.49, 0),
+          part(box, '#8a5a34', 0, 0.185, 0, 0, 0, 0, o.open * 2 + 0.12, 0.03, 0.13),
+          part(ball, '#ffd23f', 0, 0.36, 0.115, 0, 0, 0, 0.02),
+        );
+        list.push(part(box, '#4a7fd8', 0, 0.3, 0.092, 0.2, 0, 0, 0.05, 0.05, 0.02));
+        const blades = [];
+        for (let i = 0; i < 4; i++) {
+          const an = (i * Math.PI) / 2,
+            ux = Math.sin(an),
+            uy = -Math.cos(an);
+          blades.push(
+            part(box, '#8a5a34', ux * 0.17, uy * 0.17, 0, 0, 0, an, 0.012, 0.32, 0.01),
+            part(
+              box,
+              i % 2 ? '#e8402a' : '#ffd23f',
+              ux * 0.2 + uy * -0.032,
+              uy * 0.2 + ux * 0.032,
+              0.004,
+              0,
+              0,
+              an,
+              0.055,
+              0.22,
+              0.006,
+            ),
+          );
+        }
+        const fan = merged(blades, solid);
+        fan.position.set(0, 0.36, 0.105);
+        g.add(fan);
+        g.userData.fan = fan;
+      } else {
+        wall(a, -o.open, 0.09, '#1f3fb8');
+        wall(o.open, b, 0.09, '#1f3fb8');
+        for (const s of [-1, 1])
+          list.push(
+            part(box, '#fdfdf8', s * (o.open + 0.025), 0.15, 0, 0, 0, 0, 0.05, 0.3, 0.07),
+            part(gem, '#ffd23f', s * (o.open + 0.025), 0.33, 0, 0, 0, 0, 0.03),
+          );
+        list.push(part(box, '#fdfdf8', 0, 0.29, 0, 0, 0, 0, o.open * 2 + 0.1, 0.035, 0.05));
+        const door = merged(
+          [
+            part(box, '#e8402a', 0, 0.05, 0, 0, 0, 0, o.open * 2, 0.1, 0.02),
+            part(box, '#fdfdf8', 0, 0.05, 0, 0, 0, 0, o.open * 2.02, 0.024, 0.024),
+          ],
+          solid,
+        );
+        g.add(door);
+        g.userData.door = door;
+      }
+    }
+    g.add(merged(list, solid));
+    group.add(g);
+    return g;
+  });
+  grown.scale.y = calm ? 1 : 0.01;
+  root.add(group);
+  shown = { h, group, grown, moving, flag, sheet, rim, born: performance.now() };
+  sun.target.position.set((h.tee[0] + h.cup[0]) / 2, 0, (h.tee[1] + h.cup[1]) / 2);
+  sun.position.copy(sun.target.position).add(new THREE.Vector3(1.6, 4.6, 1.2));
+  things.hole = h;
+}
+const flags = {};
+function flagNumber(n) {
+  if (flags[n]) return flags[n];
+  const c = document.createElement('canvas');
+  c.width = 192;
+  c.height = 128;
+  const g = c.getContext('2d');
+  g.fillStyle = '#e8402a';
+  g.fillRect(0, 0, 192, 128);
+  g.fillStyle = '#fff';
+  g.font = '88px "Bowlby One", Impact, sans-serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillText(n, 96, 70);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return document.fonts.check('88px "Bowlby One"') ? (flags[n] = t) : t;
+}
+
+// ---- Ball, aim and confetti ----
+const ballTex = paper('#ffd23f', (g) => {
+  g.fillStyle = '#e8402a';
+  g.fillRect(0, 104, 256, 48);
+  g.fillStyle = '#fff';
+  g.fillRect(0, 96, 256, 8);
+  g.fillRect(0, 152, 256, 8);
+});
+export const ballMesh = new THREE.Mesh(
+  new THREE.SphereGeometry(BALL, 28, 18),
+  new THREE.MeshStandardMaterial({
+    map: ballTex,
+    roughness: 0.25,
+    emissive: '#fff',
+    emissiveMap: ballTex,
+    emissiveIntensity: 0.1,
+  }),
+);
+ballMesh.castShadow = true;
+// Shows where the ball is, even behind the sofa
+const halo = new THREE.Mesh(
+  new THREE.RingGeometry(BALL * 1.7, BALL * 2.1, 32),
+  new THREE.MeshBasicMaterial({ color: '#fff', transparent: true, opacity: 0.8, depthTest: false }),
+);
+halo.rotation.x = -Math.PI / 2;
+halo.renderOrder = 5;
+const ghost = new THREE.Mesh(
+  new THREE.CircleGeometry(BALL, 20),
+  new THREE.MeshBasicMaterial({
+    color: '#ffd23f',
+    transparent: true,
+    opacity: 0.4,
+    depthFunc: THREE.GreaterDepth,
+    depthWrite: false,
+  }),
+);
+ghost.renderOrder = 6;
+const torch = new THREE.PointLight('#ffe9a8', 0, 1.6, 1.4);
+const arrow = new THREE.Group(),
+  dart = new THREE.Shape();
+dart.moveTo(0, 0.034);
+dart.lineTo(0.034, -0.008);
+dart.lineTo(0.034, -0.026);
+dart.lineTo(0, 0.012);
+dart.lineTo(-0.034, -0.026);
+dart.lineTo(-0.034, -0.008);
+const dartGeo = new THREE.ShapeGeometry(dart);
+dartGeo.rotateX(-Math.PI / 2);
+for (let i = 0; i < 10; i++) {
+  const m = new THREE.Mesh(
+    dartGeo,
+    new THREE.MeshBasicMaterial({
+      color: new THREE.Color('#ffffff').lerp(new THREE.Color('#e8402a'), i / 9),
+      transparent: true,
+      depthTest: false,
+    }),
+  );
+  m.position.z = -0.085 - i * 0.05;
+  m.renderOrder = 7;
+  arrow.add(m);
+}
+arrow.visible = false;
+const bits = Array.from({ length: 48 }, (_, i) => {
+  const m = new THREE.Mesh(
+    box,
+    new THREE.MeshStandardMaterial({ color: ['#e8402a', '#ffd23f', '#1f3fb8', '#fdfdf8', '#45ab55'][i % 5] }),
+  );
+  m.scale.set(0.022, 0.003, 0.014);
+  m.visible = false;
+  root.add(m);
+  return { m, v: new THREE.Vector3(), t: 9 };
+});
+export function cheer([x, z], y = 0) {
+  if (calm) return;
+  for (const b of bits) {
+    const a = Math.random() * 7,
+      s = Math.random() * 0.6;
+    b.m.position.set(x, y + 0.05, z);
+    b.v.set(Math.cos(a) * s, 1.4 + Math.random() * 1.3, Math.sin(a) * s);
+    b.t = 0;
+    b.m.visible = true;
+  }
+}
+const flies = new THREE.Points(
+  new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(28 * 3), 3)),
+  new THREE.PointsMaterial({ color: '#ffe98a', size: 0.022, transparent: true, opacity: 0, depthWrite: false }),
+);
+flies.frustumCulled = false;
+root.add(ballMesh, halo, ghost, torch, arrow, flies);
+export function aimArrow(b, dir, power) {
+  arrow.visible = !!dir;
+  if (!dir) return;
+  arrow.position.set(b.x, b.y + 0.03, b.z);
+  arrow.rotation.y = Math.atan2(-dir[0], -dir[1]);
+  arrow.children.forEach((m, i) => (m.visible = i < Math.max(1, Math.round(power * 10))));
+}
+const axis = new THREE.Vector3(),
+  spin = new THREE.Quaternion(),
+  eye = new THREE.Vector3();
+let last = [0, 0];
+export function drawBall(b, show, playing, eyeWorld) {
+  ballMesh.visible = show;
+  const dx = b.x - last[0],
+    dz = b.z - last[1],
+    d = Math.hypot(dx, dz);
+  if (d > 1e-5 && d < 0.3)
+    ballMesh.quaternion.premultiply(spin.setFromAxisAngle(axis.set(dz / d, 0, -dx / d), d / BALL));
+  last = [b.x, b.z];
+  const y = b.in ? -0.06 : b.y + LIFT + BALL;
+  ballMesh.position.set(b.x, b.in ? ballMesh.position.y + (y - ballMesh.position.y) * 0.25 : y, b.z);
+  halo.visible = show && playing && !b.moving;
+  halo.position.set(b.x, b.y + LIFT + 0.003, b.z);
+  ghost.visible = show && !b.in;
+  ghost.position.copy(ballMesh.position);
+  root.worldToLocal(eye.copy(eyeWorld));
+  ghost.lookAt(eyeWorld);
+  torch.visible = show;
+  torch.position.set(b.x, b.y + 0.16, b.z);
+  // Turn the flag to face the player, so its number is never backward
+  if (shown) shown.flag.rotation.y = Math.atan2(eye.x - shown.flag.position.x, eye.z - shown.flag.position.z);
+}
+
+// ---- Practice rooms ----
+export const pieces = [];
+export function showRoom(room) {
+  if (roomGroup) root.remove(roomGroup);
+  roomGroup = null;
+  pieces.length = 0;
+  if (!room) return;
+  roomGroup = new THREE.Group();
+  const [w, d] = room.size;
+  const mat = (c, r = 0.85) => new THREE.MeshStandardMaterial({ color: c, roughness: r });
+  const planks = paper(room.floor, (g, r) => {
+    for (let y = 0; y < 8; y++) {
+      g.fillStyle = r() < 0.5 ? '#ffffff12' : '#00000010';
+      g.fillRect(0, y * 32, 256, 32);
+      g.fillStyle = '#00000022';
+      g.fillRect(0, y * 32, 256, 1.5);
+      g.fillRect(r() * 256, y * 32, 1.5, 32);
+    }
+  });
+  planks.repeat.set(w / 1.2, d / 1.2);
+  const floor = new THREE.Mesh(
+    new THREE.BoxGeometry(w + 0.2, 0.1, d + 0.2),
+    new THREE.MeshStandardMaterial({ map: planks, roughness: 0.7 }),
+  );
+  floor.position.y = -0.0505;
+  // sunk a touch deeper than the cup, so the cup can show
+  floor.receiveShadow = true;
+  floor.material.polygonOffset = true;
+  floor.material.polygonOffsetFactor = 1;
+  const shell = new THREE.Mesh(
+    new THREE.BoxGeometry(w, 2.3, d),
+    new THREE.MeshStandardMaterial({ color: room.wall, side: THREE.BackSide, roughness: 1 }),
+  );
+  shell.material = [0, 1, 2, 3, 4, 5].map((i) =>
+    i === 2 || i === 3 ? new THREE.MeshBasicMaterial({ visible: false }) : shell.material,
+  );
+  shell.position.y = 1.15;
+  shell.receiveShadow = true;
+  roomGroup.add(floor, shell);
+  const skirt = new THREE.Mesh(
+    new THREE.BoxGeometry(w - 0.01, 0.09, d - 0.01),
+    [0, 1, 2, 3, 4, 5].map(
+      (i) => new THREE.MeshStandardMaterial({ color: '#fdfdf8', side: THREE.BackSide, visible: i !== 2 && i !== 3 }),
+    ),
+  );
+  skirt.position.y = 0.045;
+  roomGroup.add(skirt);
+  for (const [x, z, rw, rd, c] of room.rugs) {
+    const rug = new THREE.Mesh(new RoundedBoxGeometry(rw, 0.008, rd, 2, 0.004), mat(c, 1)),
+      band = new THREE.Mesh(
+        new THREE.BoxGeometry(rw - 0.16, 0.003, rd - 0.16),
+        mat(new THREE.Color(c).offsetHSL(0, 0, 0.05), 1),
+      );
+    rug.position.set(x, 0.002, z);
+    band.position.set(x, 0.0065, z);
+    rug.receiveShadow = band.receiveShadow = true;
+    roomGroup.add(rug, band);
+  }
+  for (const t of room.things) {
+    const g = new THREE.Group();
+    for (const [x, z, bw, bd, lo, hi, c] of t.b) {
+      const m = new THREE.Mesh(
+        new RoundedBoxGeometry(bw, hi - lo, bd, 3, Math.min(0.045, bw / 3, bd / 3, (hi - lo) / 2.5)),
+        mat(c),
+      );
+      m.position.set(x, (lo + hi) / 2, z);
+      m.castShadow = m.receiveShadow = true;
+      g.add(m);
+    }
+    g.position.set(t.x, 0, t.z);
+    g.rotation.y = t.a;
+    g.userData.thing = t;
+    pieces.push(g);
+    roomGroup.add(g);
+  }
+  root.add(roomGroup);
+}
+
+// ---- AR helpers: the live map while scanning, and stand-ins that let real furniture hide the ball ----
+const dot = new THREE.InstancedMesh(
+    new THREE.CircleGeometry(CELL * 0.36, 7).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ color: '#7dff9a', transparent: true, opacity: 0.85 }),
+    9000,
+  ),
+  post = new THREE.InstancedMesh(
+    new THREE.CircleGeometry(CELL * 0.4, 4).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ color: '#ffd23f', transparent: true, opacity: 0.8 }),
+    9000,
+  ),
+  blocks = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(CELL * 1.05, 1, CELL * 1.05).translate(0, 0.5, 0),
+    new THREE.MeshBasicMaterial({ colorWrite: false }),
+    9000,
+  );
+for (const m of [dot, post, blocks]) {
+  m.frustumCulled = false;
+  m.visible = false;
+  m.count = 0;
+  root.add(m);
+}
+blocks.renderOrder = -10;
+export const reticle = new THREE.Mesh(
+  new THREE.RingGeometry(0.1, 0.13, 40).rotateX(-Math.PI / 2),
+  new THREE.MeshBasicMaterial({ color: '#ffd23f' }),
+);
+reticle.visible = false;
+scene.add(reticle);
+export function showScan(map) {
+  dot.visible = post.visible = !!map;
+  if (!map) return;
+  let a = 0,
+    b = 0;
+  for (let i = 0; i < N * N; i++) {
+    const [x, z] = centre(i);
+    if (map.isThing(i) && b < 9000) post.setMatrixAt(b++, M.makeTranslation(x, map.tall[i] + 0.01, z));
+    else if (map.isFloor(i) && a < 9000) dot.setMatrixAt(a++, M.makeTranslation(x, 0.006, z));
+  }
+  dot.count = a;
+  post.count = b;
+  dot.instanceMatrix.needsUpdate = post.instanceMatrix.needsUpdate = true;
+}
+export function hideBehind(R) {
+  blocks.visible = !!R;
+  if (!R) return;
+  let n = 0;
+  for (let i = 0; i < N * N && n < 9000; i++) {
+    if (!R.thing[i] || R.tall[i] < 0.12) continue;
+    const [x, z] = centre(i);
+    blocks.setMatrixAt(n++, M.makeScale(1, R.tall[i] - 0.04, 1).setPosition(x, 0, z));
+  }
+  blocks.count = n;
+  blocks.instanceMatrix.needsUpdate = true;
+}
+
+const day = new THREE.Color('#cfe3ea'),
+  dusk = new THREE.Color('#10142e'),
+  back = new THREE.Color();
+export function backdrop(on) {
+  scene.background = on ? back : null;
+}
+export function updateWorld(dt, t, b) {
+  things.dark += ((things.night ? 1 : 0) - things.dark) * Math.min(1, dt * 5);
+  const k = things.dark;
+  back.lerpColors(day, dusk, k);
+  sky.intensity = 2.1 - k * 1.75;
+  sun.intensity = 2.6 - k * 2.45;
+  surfaces.forEach(
+    (m, i) => (m.emissiveIntensity = (i === 1 ? 0.35 : i === 4 ? 0.3 : 0) + k * (i === 1 || i === 4 ? 0.5 : 0.22)),
+  );
+  glow.emissiveIntensity = 0.35 + k * 1.3;
+  lit.emissiveIntensity = k * 0.55;
+  torch.intensity = k * 0.9;
+  ballMesh.material.emissiveIntensity = 0.1 + k * 0.6;
+  if (!calm) {
+    surfaces[2].map.offset.y = (-t * 0.35) % 1;
+    surfaces[1].map.offset.y = Math.sin(t * 0.3) * 0.08;
+  }
+  for (const c of bits) {
+    if (c.t > 2.2) {
+      c.m.visible = false;
+      continue;
+    }
+    c.t += dt;
+    c.v.y -= 3.6 * dt;
+    c.m.position.addScaledVector(c.v, dt);
+    c.m.rotation.set(c.t * 9, c.t * 5, 0);
+    if (c.m.position.y < 0.01) c.v.set(0, 0, 0);
+  }
+  if (!shown) {
+    flies.material.opacity = 0;
+    return;
+  }
+  const { h, moving, flag, sheet, grown, rim } = shown;
+  h.parts.forEach((o, i) => {
+    const g = moving[i];
+    if (o.type === 'slider') {
+      const p = sliderAt(o, t);
+      g.position.set(p[0], ground(h, ...p) + LIFT, p[1]);
+      const v = Math.cos(swing(o, t) * Math.PI * 2) > 0 ? 1 : -1;
+      const want = Math.atan2(-o.dir[1] * v, o.dir[0] * v);
+      g.rotation.y += Math.atan2(Math.sin(want - g.rotation.y), Math.cos(want - g.rotation.y)) * Math.min(1, dt * 8);
+    }
+    if (g.userData.fan) g.userData.fan.rotation.z = swing(o, t) * Math.PI * 2;
+    if (g.userData.door)
+      g.userData.door.position.y += ((doorShut(o, t) ? 0 : 0.17) - g.userData.door.position.y) * Math.min(1, dt * 22);
+  });
+  const grow = Math.min(1, (performance.now() - shown.born) / 900);
+  if (!calm) grown.scale.y = Math.max(0.01, 1 + 1.7 * (grow - 1) ** 3 + 0.7 * (grow - 1) ** 2);
+  const p = sheet.geometry.attributes.position;
+  if (!calm) {
+    for (let i = 0; i < p.count; i++) p.setZ(i, Math.sin(t * 4 - p.getX(i) * 16) * p.getX(i) * 0.13);
+    p.needsUpdate = true;
+  }
+  // The flag lifts out of the way as the ball arrives
+  const near = b && Math.hypot(b.x - h.cup[0], b.z - h.cup[1]) < 0.35 && b.y < 0.1;
+  flag.position.y += ((near ? 0.3 : 0) + LIFT + bump(h, ...h.cup) - flag.position.y) * Math.min(1, dt * 7);
+  rim.material.emissiveIntensity = 0.25 + k * (0.8 + 0.4 * Math.sin(t * 3));
+  // At night, fireflies fly the best line to the cup
+  flies.material.opacity = k;
+  if (k > 0.02) {
+    const f = flies.geometry.attributes.position;
+    for (let i = 0; i < f.count; i++) {
+      const s = ((i / f.count + t * 0.03) % 1) * (h.path.length - 1),
+        q = h.path[Math.floor(s)];
+      f.setXYZ(
+        i,
+        q[0] + Math.sin(t * 1.3 + i * 2) * 0.05,
+        ground(h, ...q) + 0.07 + Math.sin(t * 2 + i) * 0.03,
+        q[1] + Math.cos(t * 1.1 + i * 3) * 0.05,
+      );
+    }
+    f.needsUpdate = true;
+  }
+}
+export { THREE };

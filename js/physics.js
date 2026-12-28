@@ -1,0 +1,237 @@
+// How the ball rolls, bounces, drops and falls in.
+import { field, surfaceAt, BALL, CUP } from './course.js';
+
+//                    sand  lava  river meadow space ice
+export const DRAG = [1.15, 0.36, 0.5, 0.55, 0.5, 0.2];
+export const TOP = 3.1;
+const STEP = 1 / 240;
+
+export const onDeck = (h, x, z) => !!h.plat && field(h, h.plat, x, z) > 0;
+// Meadows roll gently, and flatten out near the cup
+export function bump(h, x, z) {
+  if (surfaceAt(h, x, z) !== 3) return 0;
+  const far = Math.min(1, Math.max(0, (Math.hypot(x - h.cup[0], z - h.cup[1]) - 0.12) / 0.25));
+  return (
+    0.008 * far * Math.min(1, Math.max(0, field(h, h.d, x, z) / 0.08)) * (1 + Math.sin(x * 8.3 + 1) * Math.sin(z * 7.7))
+  );
+}
+export const ground = (h, x, z) => (onDeck(h, x, z) ? h.deckH : 0) + bump(h, x, z);
+export const slope = (f, x, z, e = 0.03) => [
+  (f(x + e, z) - f(x - e, z)) / (2 * e),
+  (f(x, z + e) - f(x, z - e)) / (2 * e),
+];
+
+export const swing = (o, t) => (t / o.period + o.phase) % 1;
+export const doorShut = (o, t) =>
+  o.style === 'windmill' ? Math.abs(((swing(o, t) * 4) % 1) - 0.5) > 0.32 : swing(o, t) > 0.55;
+export function sliderAt(o, t) {
+  const k = Math.sin(swing(o, t) * Math.PI * 2),
+    n = [-o.dir[1], o.dir[0]],
+    reach = Math.max(0, (k > 0 ? o.sides[1] : o.sides[0]) - o.r - 0.02) * k;
+  return [o.p[0] + n[0] * reach, o.p[1] + n[1] * reach];
+}
+export function newBall(h) {
+  const [x, z] = h.tee;
+  return {
+    x,
+    z,
+    y: ground(h, x, z),
+    vx: 0,
+    vz: 0,
+    vy: 0,
+    moving: false,
+    air: false,
+    in: false,
+    age: 0,
+    hit: 0,
+    hitReal: false,
+    from: [x, z],
+  };
+}
+export function putt(b, dx, dz, power) {
+  const v = 0.35 + Math.min(1, power) ** 1.25 * (TOP - 0.35);
+  Object.assign(b, { vx: dx * v, vz: dz * v, moving: true, age: 0, from: [b.x, b.z], fromY: b.y });
+}
+function bounce(b, nx, nz, back, keep) {
+  const v = b.vx * nx + b.vz * nz;
+  if (v >= 0) return 0;
+  b.vx -= (1 + keep) * v * nx;
+  b.vz -= (1 + keep) * v * nz;
+  b.x += nx * back;
+  b.z += nz * back;
+  b.hit = Math.max(b.hit, -v);
+  return -v;
+}
+function capsule(b, ax, az, bx, bz, r, keep) {
+  const dx = bx - ax,
+    dz = bz - az,
+    t = Math.max(0, Math.min(1, ((b.x - ax) * dx + (b.z - az) * dz) / (dx * dx + dz * dz || 1))),
+    ex = b.x - ax - dx * t,
+    ez = b.z - az - dz * t,
+    e = Math.hypot(ex, ez) || 1e-6;
+  if (e >= r + BALL) return;
+  const back = r + BALL - e;
+  if (!bounce(b, ex / e, ez / e, back, keep)) {
+    b.x += (ex / e) * back;
+    b.z += (ez / e) * back;
+  }
+}
+function step(h, b, t) {
+  const surf = surfaceAt(h, b.x, b.z),
+    floor = ground(h, b.x, b.z);
+  let v = Math.hypot(b.vx, b.vz);
+  if (b.y > floor + 0.012) {
+    b.air = true;
+    b.vy -= 9.8 * STEP;
+    b.y += b.vy * STEP;
+    if (b.y <= floor) {
+      b.y = floor;
+      if (b.vy < -0.5) {
+        b.hit = Math.max(b.hit, -b.vy * 0.5);
+        b.vy *= -0.32;
+        b.y += 0.013;
+        b.vx *= 0.8;
+        b.vz *= 0.8;
+      } else {
+        b.vy = 0;
+        b.air = false;
+      }
+    }
+  } else {
+    b.air = false;
+    b.vy = 0;
+    b.y = floor;
+    let ax = 0,
+      az = 0;
+    if (surf === 3) {
+      const g = slope((x, z) => bump(h, x, z), b.x, b.z);
+      ax -= 7 * g[0];
+      az -= 7 * g[1];
+    }
+    if (surf === 2) {
+      const g = slope((x, z) => field(h, h.s, x, z), b.x, b.z, 0.04),
+        l = Math.hypot(...g) || 1;
+      ax += (g[0] / l) * 0.34;
+      az += (g[1] / l) * 0.34;
+    }
+    const cx = h.cup[0] - b.x,
+      cz = h.cup[1] - b.z,
+      c = Math.hypot(cx, cz);
+    if (surf === 4 && c < 0.7) {
+      ax += (cx / c) * 0.42;
+      az += (cz / c) * 0.42;
+    }
+    const push = Math.hypot(ax, az);
+    if (v < 0.035 && push <= DRAG[surf]) {
+      b.vx = b.vz = 0;
+      b.moving = false;
+      return;
+    }
+    const drag = Math.min(1, ((DRAG[surf] + v * 0.12) * STEP) / (v || 1));
+    b.vx += ax * STEP - b.vx * drag;
+    b.vz += az * STEP - b.vz * drag;
+    v = Math.hypot(b.vx, b.vz);
+    if (c < CUP * 0.92 && b.y < 0.05) {
+      if (v < 1.55) {
+        b.in = true;
+        b.moving = false;
+        return;
+      }
+      b.vx *= 0.985;
+      b.vz *= 0.985;
+    }
+  }
+  b.x += b.vx * STEP;
+  b.z += b.vz * STEP;
+  const e = field(h, h.d, b.x, b.z);
+  if (e < BALL) {
+    const g = slope((x, z) => field(h, h.d, x, z), b.x, b.z, 0.03),
+      l = Math.hypot(...g) || 1;
+    // Is this rail standing against real furniture, or is it our own?
+    const real = field(h, h.real, b.x, b.z) < BALL + 0.02;
+    if (bounce(b, g[0] / l, g[1] / l, BALL - e, surf === 1 ? 0.95 : 0.7) > 0.25) b.hitReal = real;
+  }
+  if (h.plat && b.y < h.deckH - BALL && field(h, h.plat, b.x, b.z) > -BALL) {
+    const g = slope((x, z) => field(h, h.plat, x, z), b.x, b.z, 0.04),
+      l = Math.hypot(...g) || 1;
+    // Off the edge and falling: slide clear. Rolling back into the side: bounce.
+    const back = BALL + field(h, h.plat, b.x, b.z);
+    if (!bounce(b, -g[0] / l, -g[1] / l, back, 0.5)) {
+      b.x -= (g[0] / l) * back;
+      b.z -= (g[1] / l) * back;
+    }
+  }
+  if (b.y < h.deckH + 0.2)
+    for (const o of h.parts) {
+      if (o.type === 'peg') capsule(b, ...o.p, ...o.p, o.r, 1.05);
+      else if (o.type === 'slider') {
+        const p = sliderAt(o, t);
+        capsule(b, ...p, ...p, o.r, 0.8);
+      } else {
+        const n = [-o.dir[1], o.dir[0]],
+          at = (k) => [o.p[0] + n[0] * k, o.p[1] + n[1] * k];
+        capsule(b, ...at(-o.sides[0]), ...at(-o.open), 0.022, 0.6);
+        capsule(b, ...at(o.open), ...at(o.sides[1]), 0.022, 0.6);
+        if (doorShut(o, t)) capsule(b, ...at(-o.open), ...at(o.open), 0.015, 0.6);
+      }
+    }
+  // Squeezed from two sides at once: the rail always wins
+  for (let n = 0, k; n < 4 && (k = field(h, h.d, b.x, b.z)) < BALL * 0.6; n++) {
+    const g = slope((x, z) => field(h, h.d, x, z), b.x, b.z, 0.03),
+      l = Math.hypot(...g) || 1;
+    b.x += (g[0] / l) * (BALL * 0.7 - k);
+    b.z += (g[1] / l) * (BALL * 0.7 - k);
+  }
+  b.age += STEP;
+  if (b.age > 14 || field(h, h.d, b.x, b.z) < -0.12 || !isFinite(b.x)) {
+    // Slipped out somehow, or still jiggling: put it back if it is off the course
+    if (!(field(h, h.d, b.x, b.z) > 0)) {
+      [b.x, b.z] = b.from;
+      b.y = ground(h, b.x, b.z);
+    }
+    b.vx = b.vz = b.vy = 0;
+    b.moving = false;
+  }
+}
+export function roll(h, b, dt, t) {
+  b.left = (b.left || 0) + dt;
+  while (b.left > STEP && b.moving) {
+    step(h, b, t);
+    t += STEP;
+    b.left -= STEP;
+  }
+  if (!b.moving) b.left = 0;
+}
+// A resting ball gets nudged on if a moving part reaches it
+export function wake(h, b, t) {
+  if (b.moving || b.in || b.y > h.deckH + 0.2) return;
+  for (const o of h.parts) {
+    if (o.type === 'slider') {
+      const p = sliderAt(o, t),
+        dx = b.x - p[0],
+        dz = b.z - p[1],
+        d = Math.hypot(dx, dz) || 1;
+      if (d < o.r + BALL)
+        Object.assign(b, {
+          vx: (dx / d) * 0.35 + o.dir[0] * 0.15,
+          vz: (dz / d) * 0.35 + o.dir[1] * 0.15,
+          moving: true,
+          age: 0,
+          from: [b.x, b.z],
+        });
+    } else if (o.type === 'door' && doorShut(o, t)) {
+      const dx = b.x - o.p[0],
+        dz = b.z - o.p[1],
+        k = dx * o.dir[0] + dz * o.dir[1],
+        side = Math.abs(dz * o.dir[0] - dx * o.dir[1]);
+      if (Math.abs(k) < BALL + 0.01 && side < o.open)
+        Object.assign(b, {
+          vx: o.dir[0] * Math.sign(k || 1) * 0.35,
+          vz: o.dir[1] * Math.sign(k || 1) * 0.35,
+          moving: true,
+          age: 0,
+          from: [b.x, b.z],
+        });
+    }
+  }
+}

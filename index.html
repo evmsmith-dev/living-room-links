@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Living Room Links</title>
+    <meta
+      name="claude:search"
+      content="A mini golf game that turns a room into a course. It maps the floor and furniture, then builds up to six holes that bend round the sofa, squeeze through gaps and tee off from the coffee table. Colours in the room become sand, lava, rivers, meadow, space or ice. Plays in augmented reality on Android, or in 3D practice rooms on any device."
+    />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="description" content="Mini golf that builds itself around your furniture." />
+    <meta name="theme-color" content="#1f3fb8" />
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="icon" href="icon-192.png" />
+    <link rel="apple-touch-icon" href="icon-192.png" />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <canvas id="view" aria-label="The golf course in the room"></canvas>
+    <div id="ui">
+      <div id="touch"></div>
+
+      <main id="start">
+        <h1>Living Room Links</h1>
+        <div class="board">
+          <button class="plain" id="update" hidden>A new version is ready. Tap to update</button>
+          <p>Mini golf that builds itself around your furniture.</p>
+          <button class="go" id="ar" hidden>Play in my room</button>
+          <p class="small" id="arNote">Checking this device for AR…</p>
+          <h2>Practice rooms</h2>
+          <div id="rooms"></div>
+          <p class="small" id="build">Build dev</p>
+        </div>
+      </main>
+
+      <section id="scan" hidden>
+        <p class="tip" id="scanTip" role="status"></p>
+        <div class="bar">
+          <div id="meter" role="progressbar" aria-label="Clear floor found" aria-valuemin="0" aria-valuemax="100">
+            <i></i>
+          </div>
+          <button class="go" id="scanGo">This is the floor</button>
+          <button class="plain" id="scanX">Stop</button>
+        </div>
+      </section>
+
+      <section id="play" hidden>
+        <header>
+          <div class="plate"><b id="holeNo"></b><span id="holeName"></span></div>
+          <div class="plate score"><b id="strokes">0</b><span id="par"></span></div>
+        </header>
+        <p class="tip" id="tip" role="status"></p>
+        <div class="bar" id="bar">
+          <button class="plain" id="change"></button>
+          <button class="plain" id="lamp" aria-pressed="true">Lights on</button>
+          <button class="plain" id="skip" hidden>Skip hole</button>
+          <button class="plain" id="quit">Leave</button>
+        </div>
+      </section>
+
+      <section id="done" class="sheet" hidden>
+        <h2 id="doneTitle"></h2>
+        <p id="doneText"></p>
+        <button class="go" id="next">Next hole</button>
+      </section>
+
+      <section id="card" class="sheet" hidden>
+        <h2 id="cardTitle"></h2>
+        <table>
+          <thead>
+            <tr>
+              <th>Hole</th>
+              <th></th>
+              <th>Par</th>
+              <th>You</th>
+            </tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+        <button class="go" id="again">Play it again</button>
+        <button class="plain" id="home">Pick another room</button>
+      </section>
+    </div>
+    <script type="module" src="js/main.js"></script>
+  </body>
+</html>

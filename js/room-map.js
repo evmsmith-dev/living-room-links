@@ -1,0 +1,220 @@
+// A bird's-eye map of the room: which floor is clear, what stands on it, how tall and what colour.
+// Points come from the phone's depth sensor in AR, or from the furniture list in a practice room.
+export const CELL = 0.06,
+  N = 200, // 12 m across
+  HALF = (CELL * N) / 2;
+export const THEMES = ['sand', 'lava', 'river', 'meadow', 'space', 'ice'];
+
+// The colour of a thing decides what it turns into
+export function themeOf(r, g, b) {
+  const hi = Math.max(r, g, b),
+    lo = Math.min(r, g, b),
+    sat = hi ? (hi - lo) / hi : 0;
+  if (hi < 62) return 4;
+  if (sat < 0.16) return hi < 95 ? 4 : 5;
+  const d = hi - lo;
+  let h = hi === r ? (g - b) / d : hi === g ? 2 + (b - r) / d : 4 + (r - g) / d;
+  h = (h * 60 + 360) % 360;
+  if (h < 14 || h > 318) return 1;
+  if (h < 66) return 0;
+  if (h < 168) return 3;
+  return h < 262 ? 2 : 4;
+}
+
+// Distance from every cell to the nearest marked cell (Felzenszwalb and Huttenlocher)
+function distances(mark) {
+  const INF = 1e6,
+    f = new Float64Array(N * N);
+  for (let i = 0; i < f.length; i++) f[i] = mark[i] ? 0 : INF;
+  const line = new Float64Array(N),
+    v = new Int32Array(N),
+    z = new Float64Array(N + 1);
+  const pass = (start, step) => {
+    for (let q = 0; q < N; q++) line[q] = f[start + q * step];
+    let k = 0;
+    v[0] = 0;
+    z[0] = -INF;
+    z[1] = INF;
+    for (let q = 1; q < N; q++) {
+      let s;
+      do {
+        const p = v[k];
+        s = (line[q] + q * q - line[p] - p * p) / (2 * q - 2 * p);
+      } while (s <= z[k] && --k > -1);
+      v[++k] = q;
+      z[k] = s;
+      z[k + 1] = INF;
+    }
+    k = 0;
+    for (let q = 0; q < N; q++) {
+      while (z[k + 1] < q) k++;
+      f[start + q * step] = (q - v[k]) ** 2 + line[v[k]];
+    }
+  };
+  for (let x = 0; x < N; x++) pass(x, N);
+  for (let y = 0; y < N; y++) pass(y * N, 1);
+  return f.map((d) => Math.sqrt(d));
+}
+// Metres inside (+) or outside (−) a marked area, lightly blurred so walls bounce smoothly
+export function signed(mark) {
+  const inv = mark.map((m) => (m ? 0 : 1)),
+    a = distances(inv),
+    b = distances(mark);
+  let d = new Float32Array(N * N);
+  for (let i = 0; i < d.length; i++) d[i] = (a[i] > 0 ? a[i] - 0.5 : 0.5 - b[i]) * CELL;
+  for (let n = 0; n < 2; n++) {
+    const o = d.slice();
+    for (let y = 1; y < N - 1; y++)
+      for (let x = 1; x < N - 1; x++) {
+        const i = y * N + x;
+        o[i] =
+          (d[i] * 4 +
+            (d[i - 1] + d[i + 1] + d[i - N] + d[i + N]) * 2 +
+            d[i - N - 1] +
+            d[i - N + 1] +
+            d[i + N - 1] +
+            d[i + N + 1]) /
+          16;
+      }
+    d = o;
+  }
+  return d;
+}
+export const at = (x, z) => {
+  const i = Math.floor((x + HALF) / CELL),
+    j = Math.floor((z + HALF) / CELL);
+  return i < 0 || j < 0 || i >= N || j >= N ? -1 : j * N + i;
+};
+export const centre = (i) => [((i % N) + 0.5) * CELL - HALF, (Math.floor(i / N) + 0.5) * CELL - HALF];
+export function sample(f, x, z) {
+  const u = Math.max(0, Math.min(N - 1.001, (x + HALF) / CELL - 0.5)),
+    v = Math.max(0, Math.min(N - 1.001, (z + HALF) / CELL - 0.5)),
+    i = Math.floor(u),
+    j = Math.floor(v),
+    a = u - i,
+    b = v - j,
+    k = j * N + i;
+  return (f[k] * (1 - a) + f[k + 1] * a) * (1 - b) + (f[k + N] * (1 - a) + f[k + N + 1] * a) * b;
+}
+export function groups(mark) {
+  const id = new Int32Array(N * N).fill(-1),
+    list = [];
+  for (let s = 0; s < mark.length; s++) {
+    if (!mark[s] || id[s] >= 0) continue;
+    const cells = [s];
+    id[s] = list.length;
+    for (let k = 0; k < cells.length; k++) {
+      const c = cells[k],
+        x = c % N;
+      for (const n of [x ? c - 1 : -1, x < N - 1 ? c + 1 : -1, c - N, c + N])
+        if (n >= 0 && n < mark.length && mark[n] && id[n] < 0) {
+          id[n] = list.length;
+          cells.push(n);
+        }
+    }
+    list.push(cells);
+  }
+  return { id, list };
+}
+
+export class RoomMap {
+  constructor() {
+    this.clear();
+  }
+  clear() {
+    const z = () => new Float32Array(N * N);
+    Object.assign(this, {
+      floor: z(),
+      thing: z(),
+      tall: z(),
+      r: z(),
+      g: z(),
+      b: z(),
+      tr: z(),
+      tg: z(),
+      tb: z(),
+      inked: z(),
+      tinked: z(),
+    });
+  }
+  // y is metres above the floor. slack grows with distance, because depth gets less exact.
+  add(x, y, z, rgb, slack = 0) {
+    const i = at(x, z);
+    if (i < 0) return;
+    if (Math.abs(y) < 0.05 + slack) {
+      this.floor[i] = Math.min(12, this.floor[i] + 1);
+      // Fresh floor slowly wins, so moved furniture disappears from the map
+      this.thing[i] = Math.max(0, this.thing[i] - 0.35);
+      if (rgb) this.ink(i, rgb, 'r', 'g', 'b', 'inked');
+    } else if (y > 0.09 + slack && y < 2.2) {
+      this.thing[i] = Math.min(12, this.thing[i] + 1);
+      this.floor[i] = Math.max(0, this.floor[i] - 1);
+      this.tall[i] = this.tall[i] ? Math.max(this.tall[i] * 0.98 + y * 0.02, Math.min(y, this.tall[i] + 0.12)) : y;
+      if (rgb) this.ink(i, rgb, 'tr', 'tg', 'tb', 'tinked');
+    }
+  }
+  ink(i, [r, g, b], R, G, B, C) {
+    const k = 1 / Math.min(12, ++this[C][i]);
+    this[R][i] += (r - this[R][i]) * k;
+    this[G][i] += (g - this[G][i]) * k;
+    this[B][i] += (b - this[B][i]) * k;
+  }
+  isFloor(i) {
+    return this.floor[i] >= 2 && this.floor[i] > this.thing[i];
+  }
+  isThing(i) {
+    return this.thing[i] >= 2 && this.thing[i] >= this.floor[i];
+  }
+  clearArea() {
+    let n = 0;
+    for (let i = 0; i < N * N; i++) if (this.isFloor(i)) n++;
+    return n * CELL * CELL;
+  }
+  // Tidies the raw points into the layers the course designer reads
+  read() {
+    const n = N * N,
+      free = new Uint8Array(n),
+      thing = new Uint8Array(n);
+    for (let i = 0; i < n; i++) {
+      free[i] = this.isFloor(i) ? 1 : 0;
+      thing[i] = this.isThing(i) ? 1 : 0;
+    }
+    const around = (m, i) =>
+      m[i - 1] + m[i + 1] + m[i - N] + m[i + N] + m[i - N - 1] + m[i - N + 1] + m[i + N - 1] + m[i + N + 1];
+    for (let pass = 0; pass < 2; pass++) {
+      const f = free.slice(),
+        t = thing.slice();
+      for (let i = N + 1; i < n - N - 1; i++) {
+        if (t[i] && around(t, i) < 2 && around(f, i) > 4) {
+          thing[i] = 0;
+          free[i] = 1;
+        } else if (!f[i] && !t[i] && around(f, i) >= 5) free[i] = 1;
+      }
+    }
+    const clear = signed(free),
+      patch = new Uint8Array(n).fill(255),
+      own = new Uint8Array(n).fill(255),
+      votes = new Float64Array(6);
+    for (let i = 0; i < n; i++) {
+      if (free[i] && this.inked[i]) votes[(own[i] = themeOf(this.r[i], this.g[i], this.b[i]))]++;
+      else if (thing[i] && this.tinked[i]) own[i] = themeOf(this.tr[i], this.tg[i], this.tb[i]);
+    }
+    // The commonest floor colour is just the floor. Any other big patch, like a rug, becomes its own surface.
+    const plain = votes.indexOf(Math.max(...votes));
+    const odd = new Uint8Array(n);
+    for (let i = 2 * N + 2; i < n - 2 * N - 2; i++) {
+      if (!free[i]) continue;
+      const v = [0, 0, 0, 0, 0, 0];
+      for (let a = -2; a < 3; a++)
+        for (let b = -2; b < 3; b++) if (free[i + a * N + b] && own[i + a * N + b] < 6) v[own[i + a * N + b]]++;
+      const t = v.indexOf(Math.max(...v));
+      if (v[t] && t !== plain) {
+        patch[i] = t;
+        odd[i] = 1;
+      }
+    }
+    for (const c of groups(odd).list) if (c.length * CELL * CELL < 0.25) for (const i of c) patch[i] = 255;
+    const things = groups(thing);
+    return { map: this, free, thing, clear, patch, own, things, tall: this.tall };
+  }
+}

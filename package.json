@@ -1,0 +1,21 @@
+{
+  "name": "living-room-links",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "npx http-server -p 8080 -c-1 .",
+    "test": "npm run lint && npm run test:unit && npm run test:play",
+    "test:unit": "node --test tests/course.test.js",
+    "test:play": "npm run stage && playwright test",
+    "lint": "eslint . && prettier --check index.html style.css js/*.js sw.js scripts tests",
+    "stage": "node scripts/stage.js"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "eslint": "^9.39.5",
+    "globals": "^17.15.1",
+    "http-server": "14.1.1",
+    "iwer": "2.10.0",
+    "prettier": "^3.10.3"
+  }
+}

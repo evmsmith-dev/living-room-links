@@ -1,0 +1,335 @@
+/* Painted plywood signs and a paper scorecard, over the course itself */
+@font-face {
+  font-family: 'Bowlby One';
+  src: url(fonts/bowlby.woff2) format('woff2');
+  font-display: swap;
+}
+@font-face {
+  font-family: Karla;
+  font-weight: 400;
+  src: url(fonts/karla-400.woff2) format('woff2');
+  font-display: swap;
+}
+@font-face {
+  font-family: Karla;
+  font-weight: 700;
+  src: url(fonts/karla-700.woff2) format('woff2');
+  font-display: swap;
+}
+:root {
+  color-scheme: light;
+  --cobalt: #1f3fb8;
+  --deep: #152c86;
+  --flag: #e8402a;
+  --ball: #ffd23f;
+  --chalk: #fdfdf8;
+  --ink: #141d3d;
+}
+* {
+  box-sizing: border-box;
+  min-width: 0;
+}
+[hidden] {
+  display: none !important;
+}
+html,
+body {
+  height: 100%;
+}
+body {
+  margin: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+  background: #cfe3ea;
+  color: var(--ink);
+  font:
+    17px/1.45 Karla,
+    sans-serif;
+}
+canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+#ui {
+  position: fixed;
+  inset: 0;
+  -webkit-user-select: none;
+  user-select: none;
+}
+#touch {
+  position: absolute;
+  inset: 0;
+  touch-action: none;
+}
+h1,
+h2 {
+  font:
+    400 26px/1.1 'Bowlby One',
+    Impact,
+    sans-serif;
+  margin: 0;
+  text-wrap: balance;
+}
+p {
+  margin: 0;
+}
+button {
+  font:
+    700 17px/1.2 Karla,
+    sans-serif;
+  min-height: 48px;
+  padding: 10px 18px;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+button:active {
+  transform: translateY(2px);
+}
+button:focus-visible {
+  outline: 3px solid var(--ball);
+  outline-offset: 2px;
+}
+.go {
+  background: var(--flag);
+  background: #cf321d;
+  color: #fff;
+  box-shadow: 0 4px 0 #8f1f10;
+}
+.plain {
+  background: var(--chalk);
+  color: var(--ink);
+  box-shadow: 0 3px 0 #14205033;
+}
+
+#start {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  padding: 24px 0 0;
+  pointer-events: none;
+}
+#start > * {
+  pointer-events: auto;
+}
+h1 {
+  font-size: clamp(38px, 11.5vw, 60px);
+  line-height: 0.98;
+  color: var(--chalk);
+  background: var(--cobalt);
+  padding: 20px 30px 22px 26px;
+  max-width: 8.4em;
+  rotate: -2deg;
+  /* a sign that points down at the course */
+  clip-path: polygon(0 0, 100% 0, 100% 86%, 58% 86%, 50% 100%, 42% 86%, 0 86%);
+  padding-bottom: 46px;
+}
+.board {
+  width: 100%;
+  max-width: 560px;
+  background: var(--cobalt);
+  color: var(--chalk);
+  padding: 20px 20px 24px;
+  display: grid;
+  gap: 12px;
+}
+.board h2 {
+  font-size: 19px;
+  margin-top: 4px;
+}
+.small {
+  font-size: 15px;
+  color: #dbe3ff;
+}
+#rooms {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+#rooms button {
+  padding: 10px 4px;
+  font-size: 16px;
+}
+
+.tip {
+  background: var(--chalk);
+  padding: 11px 15px;
+  border-radius: 6px;
+  max-width: 440px;
+  text-align: center;
+  pointer-events: none;
+}
+.tip:empty {
+  display: none;
+}
+#scan,
+#play {
+  position: absolute;
+  inset: 0;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  pointer-events: none;
+}
+#scan {
+  justify-content: space-between;
+}
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+}
+#play .bar {
+  margin-top: 10px;
+}
+.bar button {
+  pointer-events: auto;
+}
+#play .bar button {
+  padding-inline: 13px;
+  font-size: 16px;
+}
+#meter {
+  flex: 1 0 100%;
+  max-width: 440px;
+  height: 14px;
+  border-radius: 7px;
+  background: #fdfdf8cc;
+  overflow: hidden;
+}
+#meter i {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: #2f9b4d;
+  transition: width 0.3s;
+}
+header {
+  width: 100%;
+  max-width: 720px;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: auto;
+}
+.plate {
+  background: var(--cobalt);
+  color: var(--chalk);
+  padding: 8px 14px;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.plate b {
+  font:
+    400 26px/1 'Bowlby One',
+    Impact,
+    sans-serif;
+  color: var(--ball);
+}
+.plate span {
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.sheet {
+  position: absolute;
+  inset: auto 0 0;
+  margin: auto;
+  width: 100%;
+  max-width: 560px;
+  max-height: 88%;
+  overflow-y: auto;
+  background: var(--chalk);
+  padding: 24px 20px 22px;
+  display: grid;
+  gap: 12px;
+  /* torn off a scorecard pad */
+  clip-path: polygon(
+    0 8px,
+    4% 2px,
+    9% 7px,
+    15% 1px,
+    22% 6px,
+    29% 2px,
+    37% 7px,
+    45% 1px,
+    53% 6px,
+    61% 2px,
+    68% 7px,
+    76% 1px,
+    84% 6px,
+    91% 2px,
+    96% 7px,
+    100% 3px,
+    100% 100%,
+    0 100%
+  );
+}
+table {
+  border-collapse: collapse;
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+th {
+  text-align: left;
+  font-size: 15px;
+}
+td {
+  border-top: 1px solid #1f3fb855;
+  padding: 7px 6px 7px 0;
+}
+td:nth-child(n + 3),
+th:nth-child(n + 3) {
+  text-align: center;
+  width: 3.2em;
+}
+td:last-child {
+  font:
+    400 20px/1.1 'Bowlby One',
+    Impact,
+    sans-serif;
+  color: var(--cobalt);
+}
+tr.total td {
+  border-top: 3px solid var(--cobalt);
+  font-weight: 700;
+}
+@media (min-height: 820px) {
+  #start {
+    padding-top: 48px;
+  }
+}
+@media (max-height: 520px) {
+  #start {
+    flex-direction: row;
+    padding: 0;
+  }
+  h1 {
+    margin: auto;
+    font-size: 38px;
+  }
+  .board {
+    height: 100%;
+    max-width: 50%;
+    align-content: center;
+    overflow-y: auto;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+  }
+}

@@ -1,0 +1,241 @@
+// Senses the real room through WebXR: where the floor is, what stands on it, its colours and its light.
+import { THREE, renderer, root, reticle } from './world.js';
+
+const W = 44,
+  H = 33; // how many places to measure in each depth picture
+export async function canAR() {
+  try {
+    return !!navigator.xr && (await navigator.xr.isSessionSupported('immersive-ar'));
+  } catch {
+    return false; // blocked, for example inside another page
+  }
+}
+const m = new THREE.Matrix4(),
+  p = new THREE.Vector3(),
+  one = new THREE.Vector3(1, 1, 1);
+
+export async function startAR(overlay, onEnd) {
+  const session = await navigator.xr.requestSession('immersive-ar', {
+    requiredFeatures: ['hit-test', 'dom-overlay'],
+    optionalFeatures: ['depth-sensing', 'light-estimation', 'camera-access', 'anchors'],
+    domOverlay: { root: overlay },
+    depthSensing: { usagePreference: ['cpu-optimized'], dataFormatPreference: ['luminance-alpha', 'float32'] },
+  });
+  await renderer.xr.setSession(session);
+  const space = renderer.xr.getReferenceSpace(),
+    viewer = await session.requestReferenceSpace('viewer');
+  // One ray down the middle and a fan around it. These still find the floor on phones without depth.
+  const rays = [];
+  for (const [x, y] of [
+    [0, 0],
+    [-0.3, 0],
+    [0.3, 0],
+    [0, -0.4],
+    [0, 0.35],
+    [-0.25, -0.35],
+    [0.25, -0.35],
+    [-0.25, 0.3],
+    [0.25, 0.3],
+  ])
+    try {
+      rays.push(
+        await session.requestHitTestSource({
+          space: viewer,
+          offsetRay: new XRRay({ x: 0, y: 0, z: 0, w: 1 }, { x, y, z: -1, w: 0 }),
+        }),
+      );
+    } catch {}
+  let probe = null;
+  try {
+    probe = await session.requestLightProbe();
+  } catch {}
+  const eyes = { session, hit: null, depth: false, colour: false, light: null, base: 0, night: false, floorSet: false };
+  let anchor = null,
+    anchorStart = null,
+    rootStart = null,
+    ticks = 0,
+    pixels = null;
+  const shot = cameraReader(session);
+  session.addEventListener('end', () => {
+    reticle.visible = false;
+    root.position.set(0, 0, 0);
+    root.quaternion.identity();
+    root.visible = true;
+    onEnd();
+  });
+
+  // The floor is set during the next camera frame, because anchors can only be made then
+  let asked = false;
+  eyes.setFloor = () => (asked = !!eyes.hit);
+  const placeFloor = () => {
+    asked = false;
+    const look = new THREE.Vector3();
+    renderer.xr.getCamera().getWorldDirection(look);
+    root.position.setFromMatrixPosition(eyes.hit.matrix);
+    root.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(-look.x, -look.z));
+    root.updateMatrixWorld(true);
+    eyes.floorSet = true;
+    // Pin the course to the real floor, so it stays put as the phone learns more about the room
+    const at = eyes.hit.result;
+    at.createAnchor?.()
+      .then((a) => {
+        anchor = a;
+        anchorStart = null;
+      })
+      .catch(() => {});
+  };
+
+  eyes.tick = (frame, map, sensing) => {
+    ticks++;
+    const pose = frame.getViewerPose(space);
+    if (!pose) return;
+    const view = pose.views[0];
+    if (anchor && frame.trackedAnchors?.has(anchor)) {
+      const a = frame.getPose(anchor.anchorSpace, space);
+      if (a) {
+        m.fromArray(a.transform.matrix);
+        if (!anchorStart) {
+          anchorStart = m.clone().invert();
+          rootStart = new THREE.Matrix4().compose(root.position, root.quaternion, one);
+        }
+        m.multiply(anchorStart).multiply(rootStart).decompose(root.position, root.quaternion, p);
+      }
+    }
+    root.updateMatrixWorld(true);
+    const toRoom = m.copy(root.matrixWorld).invert().clone();
+    rays.forEach((r, i) => {
+      const got = frame.getHitTestResults(r)[0],
+        q = got?.getPose(space);
+      if (!q) {
+        if (!i) eyes.hit = null;
+        return;
+      }
+      const mat = new THREE.Matrix4().fromArray(q.transform.matrix);
+      if (!i)
+        eyes.hit =
+          mat.elements[5] > 0.8 && q.transform.position.y < pose.transform.position.y - 0.3
+            ? { result: got, matrix: mat }
+            : null;
+      if (!sensing || !eyes.floorSet || eyes.depth) return;
+      // No depth sensor: each ray paints a small patch
+      p.setFromMatrixPosition(mat).applyMatrix4(toRoom);
+      for (let a = -1.5; a <= 1.5; a++)
+        for (let b = -1.5; b <= 1.5; b++) map.add(p.x + a * 0.06, p.y, p.z + b * 0.06, null, 0.01);
+    });
+    if (asked && eyes.hit) placeFloor();
+    if (probe && ticks % 6 === 0) {
+      const l = frame.getLightEstimate(probe),
+        s = l?.sphericalHarmonicsCoefficients;
+      if (s) see((s[0] + s[1] + s[2]) / 3);
+    }
+    if (!sensing || !eyes.floorSet || ticks % 4) return;
+    let depth = null;
+    try {
+      depth = frame.getDepthInformation?.(view);
+    } catch {}
+    if (!depth) return;
+    eyes.depth = true;
+    if (view.camera && ticks % 12 === 0) pixels = shot(view.camera) || pixels;
+    const fresh = pixels && ticks % 12 === 0,
+      inv = new THREE.Matrix4().fromArray(view.projectionMatrix).invert(),
+      world = new THREE.Matrix4().fromArray(view.transform.matrix),
+      near = [];
+    eyes.colour ||= !!pixels;
+    for (let j = 0; j < H; j++)
+      for (let i = 0; i < W; i++) {
+        const u = (i + Math.random()) / W,
+          v = (j + Math.random()) / H,
+          d = depth.getDepthInMeters(u, v);
+        if (!(d > 0.3 && d < 3.8)) continue;
+        // depth is measured straight ahead, so stretch the ray until it reaches that distance
+        p.set(u * 2 - 1, 1 - v * 2, 0.5).applyMatrix4(inv);
+        p.multiplyScalar(d / -p.z)
+          .applyMatrix4(world)
+          .applyMatrix4(toRoom);
+        if (Math.abs(p.y) < 0.12) near.push(p.y);
+        let rgb = null;
+        if (fresh) {
+          const k = (Math.floor((1 - v) * H) * W + Math.floor(u * W)) * 4;
+          rgb = [pixels[k], pixels[k + 1], pixels[k + 2]];
+        }
+        map.add(p.x, p.y, p.z, rgb, d * 0.012);
+      }
+    // Nudge the floor to where most of the measurements say it is
+    if (near.length > 120) {
+      near.sort((a, b) => a - b);
+      const off = near[near.length >> 1] * 0.08;
+      if (rootStart) rootStart.elements[13] += off;
+      else root.position.y += off;
+    }
+  };
+  function see(l) {
+    eyes.light = eyes.light === null ? l : eyes.light + (l - eyes.light) * 0.25;
+    if (eyes.light > eyes.base) eyes.base = eyes.light;
+    // Two thresholds, so it doesn't flicker at the edge
+    if (eyes.light < eyes.base * 0.42) eyes.night = true;
+    else if (eyes.light > eyes.base * 0.6) eyes.night = false;
+  }
+  return eyes;
+}
+
+// Shrinks the live camera picture to a few pixels to learn the colours of the floor and furniture.
+// It never leaves the phone and is thrown away after each look.
+function cameraReader(session) {
+  const gl = renderer.getContext();
+  let binding, prog, fb, tex, vao;
+  return (cam) => {
+    try {
+      binding ??= new XRWebGLBinding(session, gl);
+      const image = binding.getCameraImage(cam);
+      if (!image) return null;
+      const held = gl.getParameter(gl.FRAMEBUFFER_BINDING);
+      if (!prog) {
+        const sh = (type, src) => {
+          const s = gl.createShader(type);
+          gl.shaderSource(s, src);
+          gl.compileShader(s);
+          return s;
+        };
+        prog = gl.createProgram();
+        gl.attachShader(
+          prog,
+          sh(
+            gl.VERTEX_SHADER,
+            '#version 300 es\nout vec2 u;void main(){u=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(u*2.-1.,0,1);}',
+          ),
+        );
+        gl.attachShader(
+          prog,
+          sh(
+            gl.FRAGMENT_SHADER,
+            '#version 300 es\nprecision mediump float;in vec2 u;uniform sampler2D t;out vec4 c;void main(){c=vec4(texture(t,u).rgb,1);}',
+          ),
+        );
+        gl.linkProgram(prog);
+        tex = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, W, H, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+        fb = gl.createFramebuffer();
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+        vao = gl.createVertexArray();
+      }
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+      gl.viewport(0, 0, W, H);
+      for (const c of [gl.DEPTH_TEST, gl.BLEND, gl.CULL_FACE, gl.SCISSOR_TEST, gl.STENCIL_TEST]) gl.disable(c);
+      gl.colorMask(true, true, true, true);
+      gl.useProgram(prog);
+      gl.bindVertexArray(vao);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, image);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      const out = new Uint8Array(W * H * 4);
+      gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, out);
+      renderer.resetState();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, held);
+      return out;
+    } catch {
+      return null;
+    }
+  };
+}
