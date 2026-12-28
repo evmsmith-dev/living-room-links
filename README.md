@@ -14,6 +14,7 @@ Augmented reality mini golf that turns any room into a course. It maps your floo
 | A box or footstool | A bigger jump, or an island to play around |
 | A couch or low table | A ramp up to a cup on top |
 | A staircase | A tee a few steps up, so the ball tumbles down to the floor |
+| Two or more loose things, such as toys, books and boxes | An obstacle course that threads between them, as the last hole |
 | A rug | A different surface where the rug is |
 | The side of a sofa or wall | A run beside it, guarded by a robot vacuum |
 | Something tall | A cup at its foot, with a fan blowing across the course |
@@ -26,6 +27,8 @@ Colours nearby pick the surface. Brown makes slow sand, red makes fast lava, blu
 Did the scan miss something, such as a single thin book? Tap it on the screen while scanning and the course will use it.
 
 Moved something? Tap **Scan again** and the holes you have left are redesigned.
+
+Lanes run close to your things on purpose, so furniture and toys stand in the way, and cups hide behind them. Want it harder? Put more books, boxes or toys on the floor before you build.
 
 Longer courses in simple rooms add extra holes, such as a zigzag or a double gate. A very small room may have fewer different holes than you asked for.
 

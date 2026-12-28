@@ -14,7 +14,8 @@ export function seeded(n) {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
-const ROOMY = 0.22,
+// How much space a lane needs on each side. Small, so it can thread between things.
+const ROOMY = 0.14,
   gap = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 
 // Shortest walks from one spot to everywhere, staying clear of furniture
@@ -63,7 +64,7 @@ function walks(clear, from) {
     ]) {
       const j = i + o;
       if (j < 0 || j >= N * N || clear[j] < ROOMY) continue;
-      const c = d + w * CELL * (1 + Math.max(0, 0.42 - clear[j]) * 3);
+      const c = d + w * CELL * (1 + Math.max(0, 0.3 - clear[j]) * 1.6);
       if (c < cost[j]) {
         cost[j] = c;
         prev[j] = i;
@@ -92,7 +93,7 @@ function smooth(clear, pts, keep = 0) {
   for (let n = 0; n < 40; n++)
     for (let i = 1 + keep; i < p.length - 1; i++) {
       const q = [0, 1].map((c) => (p[i - 1][c] + p[i][c] * 2 + p[i + 1][c]) / 4);
-      if (sample(clear, ...q) >= Math.min(0.27, sample(clear, ...p[i]))) p[i] = q;
+      if (sample(clear, ...q) >= Math.min(0.17, sample(clear, ...p[i]))) p[i] = q;
     }
   return p;
 }
@@ -103,7 +104,7 @@ function route(clear, w, to) {
   const tight = [cells[0]];
   for (let i = 0; i < cells.length - 1;) {
     let j = Math.min(cells.length - 1, i + 80);
-    while (j > i + 1 && !sees(clear, cells[i], cells[j], 0.25)) j--;
+    while (j > i + 1 && !sees(clear, cells[i], cells[j], 0.15)) j--;
     tight.push(cells[j]);
     i = j;
   }
@@ -161,6 +162,19 @@ function describe(R, path) {
       break;
     }
   }
+  // Every real thing within reach of the lane, and whether any of them hides the cup from the tee
+  const props = new Set();
+  for (let i = 2; i < n - 1; i += 2)
+    for (let q = 0; q < 12; q++) {
+      const a = (q * Math.PI) / 6;
+      for (const k of [0.2, 0.3, 0.4]) {
+        const j = at(path[i][0] + Math.cos(a) * k, path[i][1] + Math.sin(a) * k),
+          id = j < 0 ? -1 : R.things.id[j];
+        if (id >= 0) props.add(id);
+      }
+    }
+  const loose = R.objects ? R.objects.filter((o) => props.has(o.id)).length : 0,
+    hidden = !sees(R.clear, path[0], cup, 0.05);
   let main = -1,
     best = 0;
   for (const [id, k] of near) if (k > best) [main, best] = [id, k];
@@ -174,6 +188,9 @@ function describe(R, path) {
     rug: rug / n,
     ends,
     nook,
+    props: props.size,
+    loose,
+    hidden,
     tower,
     main,
   };
@@ -189,6 +206,7 @@ const SCORE = {
   corner: (c) => (c.nook > 2 && c.len > 1.2 && c.bend < 1.8 ? c.nook * 0.7 + Math.min(c.len, 3) * 0.4 : -1),
   tour: (c) => (c.len > 2.8 ? Math.min(c.len, 6.5) : -1),
   spare: (c) => (c.len > 0.65 ? 2 + Math.min(c.len, 3) * 0.5 : -1),
+  gauntlet: (c) => (c.loose > 1 && c.len > 1.5 ? c.loose * 2 + c.props * 0.4 + Math.min(c.len, 4) * 0.4 : -1),
   rug: (c) =>
     c.rug > 0.2 && c.rug < 0.92 && c.len > 1.2 ? 4 - Math.abs(c.rug - 0.55) * 3 + Math.min(c.len, 3) * 0.2 : -1,
 };
@@ -465,32 +483,35 @@ const FEATURE = {
   tower: 'fan',
   corner: 'spinner',
   tour: 'boost',
+  gauntlet: 'gauntlet',
 };
 const FILL = ['chicane', 'twins', 'mushrooms', 'spinner', 'vacuum', 'fan', 'boost', 'windmill', 'gate'];
 const ORDER = [
-  'open',
+  'gauntlet',
   'jump',
   'stairs',
   'climb',
-  'jump',
-  'island',
-  'drop',
-  'rug',
-  'jump',
-  'squeeze',
   'around',
-  'edge',
-  'tower',
+  'island',
+  'jump',
+  'rug',
+  'squeeze',
+  'drop',
   'corner',
+  'edge',
+  'jump',
+  'tower',
   'tour',
+  'open',
 ];
 
 export function designCourse(map, seed = 1, want = 6) {
   const R = map.read(),
     rand = seeded(seed),
     roomy = [];
-  for (let i = 0; i < N * N; i++) if (R.clear[i] > 0.27) roomy.push(i);
+  for (let i = 0; i < N * N; i++) if (R.clear[i] > 0.2) roomy.push(i);
   if (roomy.length < 40) return { holes: [], R };
+  R.objects = findObjects(R);
   // Spots spread across the clear floor
   const spots = [];
   for (let n = 0; n < 44; n++) {
@@ -505,6 +526,13 @@ export function designCourse(map, seed = 1, want = 6) {
     spots.push(best);
   }
   const found = [];
+  // and some right behind things, where a cup can hide
+  for (const o of R.objects.slice(0, 8))
+    for (let q = 0; q < 8; q += 2) {
+      const a = (q * Math.PI) / 4 + rand(),
+        c = at(o.c[0] + Math.cos(a) * (o.size + 0.27), o.c[1] + Math.sin(a) * (o.size + 0.27));
+      if (c >= 0 && R.clear[c] > 0.2) spots.push(c);
+    }
   for (const a of spots.slice(0, 16)) {
     const w = walks(R.clear, a);
     for (const b of spots) if (w.cost[b] > 0.7 && w.cost[b] < 7) found.push(describe(R, route(R.clear, w, b)));
@@ -525,7 +553,8 @@ export function designCourse(map, seed = 1, want = 6) {
     for (const c of found) {
       const s = SCORE[kind](c);
       if (s < 0) continue;
-      const t = s + fresh(c) * 1.4;
+      // More of the room in the way makes a better hole, and so does a cup you can't see from the tee
+      const t = s + fresh(c) * 1.4 + Math.min(4, c.props) * 0.55 + Math.min(3, c.loose) * 0.7 + (c.hidden ? 1.5 : 0);
       if (!best || t > best.t) best = { t, c };
     }
     if (!best || best.t < -20) return;
@@ -535,7 +564,7 @@ export function designCourse(map, seed = 1, want = 6) {
   };
   const drops = dropHoles(R, rand),
     stairs = stairHole(R, rand),
-    objects = findObjects(R),
+    objects = R.objects,
     jumps = jumpHoles(R, objects),
     climb = climbHole(R, rand, drops.length === 1 ? drops[0].main : -1),
     drop = drops.find((q) => q.main !== climb?.main) || drops[0],
@@ -553,6 +582,11 @@ export function designCourse(map, seed = 1, want = 6) {
   }
   // In a small space, use the same floor again with a different feature, so nobody gets fewer holes than they chose
   for (apart of [0.6, 0.3, 0]) for (let n = picked.length; n < want; n++) take('spare');
+  // Start with something gentle, and finish on the obstacle course
+  const easy = picked.findIndex((p) => ['rug', 'around', 'edge', 'open', 'squeeze', 'spare'].includes(p.kind));
+  if (easy > 0) picked.unshift(...picked.splice(easy, 1));
+  const last = picked.findIndex((p) => p.kind === 'gauntlet');
+  if (last >= 0) picked.push(...picked.splice(last, 1));
   const used = [];
   const holes = picked.map((c, i) => {
     const h = buildHole(R, c, used, rand);
@@ -619,7 +653,10 @@ export function buildHole(R, c, used, rand) {
     along = [0];
   for (let i = 1; i < path.length; i++) along.push(along[i - 1] + gap(path[i], path[i - 1]));
   const total = along.at(-1),
-    wide = c.wide || (kind === 'open' ? 0.34 : c.lift ? 0.27 : 0.3);
+    // Wide enough that things beside the path stand in the lane, instead of just outside it
+    wide =
+      c.wide ||
+      (kind === 'open' ? 0.36 : c.lift ? 0.27 : kind === 'gauntlet' ? 0.46 : kind === 'drop' || stairs ? 0.32 : 0.38);
   for (let j = 0; j < nz; j++)
     for (let i = 0; i < nx; i++) {
       const x = x0 + i * FINE,
@@ -733,8 +770,18 @@ export function buildHole(R, c, used, rand) {
       return k;
     });
   };
+  // The nearest place along the lane where a moving part leaves a way past
+  const spare = (t, need) => {
+    for (const e of [0, 0.05, -0.05, 0.1, -0.1, 0.15, -0.15, 0.2, -0.2]) {
+      if (t + e < 0.2 || t + e > 0.8) continue;
+      const o = spot(t + e),
+        [l, r] = across(o);
+      if (l >= need && r >= need) return o;
+    }
+    return null;
+  };
   const door = (style, t, open, period) => {
-    const o = spot(t);
+    const o = spare(t, open + 0.04) || spot(t);
     hole.parts.push({ type: 'door', style, ...o, sides: across(o), open, period, phase: rand() });
   };
   const peg = (t, off) => {
@@ -748,8 +795,8 @@ export function buildHole(R, c, used, rand) {
     });
   };
   const put = (type, t, more) => {
-    const o = spot(t);
-    hole.parts.push({ type, ...o, sides: across(o), phase: rand(), ...more });
+    const o = spare(t, type === 'boost' || type === 'fan' ? 0.12 : 0.2);
+    if (o) hole.parts.push({ type, ...o, sides: across(o), phase: rand(), ...more });
   };
   const feature = c.feature;
   hole.feature = feature;
@@ -761,7 +808,7 @@ export function buildHole(R, c, used, rand) {
       crest = c.lift.find((q) => q[1] === high)[0];
     hole.power = Math.max(3.1, Math.sqrt(14 * high + 2.6 * slow * crest) + 1.5);
   }
-  if (feature === 'windmill') door('windmill', 0.56, 0.1, 3.4);
+  if (feature === 'windmill') door('windmill', 0.56, 0.1, 2.8);
   if (feature === 'gate') door('gate', kind === 'squeeze' ? along[c.where] / total : 0.52, 0.1, 3);
   if (feature === 'twins') {
     door('gate', 0.38, 0.1, 3);
@@ -811,6 +858,8 @@ export function buildHole(R, c, used, rand) {
   }
   const rug = Object.keys(count).sort((a, b) => count[b] - count[a])[0];
   hole.rug = rug === undefined ? null : +rug;
+  hole.props = c.loose || 0;
+  hole.hidden = !!c.hidden;
   hole.tint = inked ? NAMES[hole.themeName] : '';
   [hole.name, hole.why] = {
     open: ['The Long Straight', `This is the longest clear floor in the room: ${total.toFixed(1)} m.`],
@@ -831,6 +880,10 @@ export function buildHole(R, c, used, rand) {
     ],
     climb: ['The Climb', `Shoot the ball up the ramp to the top of the ${size}. The cup is up there.`],
     island: ['The Island', `The ${size} is standing right in the way. Go around it, or bounce off it.`],
+    gauntlet: [
+      'The Obstacle Course',
+      `${['', '', 'Two', 'Three', 'Four', 'Five', 'Six'][c.loose] || 'Lots of'} things from your room are in the way.`,
+    ],
     tower: ['The Foot of the Tower', `The cup is beneath something about ${cm(c.tower)} tall.`],
     corner: ['The Tight Corner', 'The cup is tucked into the most boxed-in spot in the room.'],
     tour: ['The Grand Tour', `This is the longest walk in the room: ${total.toFixed(1)} m.`],
@@ -845,7 +898,7 @@ export function buildHole(R, c, used, rand) {
     5,
     2 +
       (total > 2.4 ? 1 : 0) +
-      (c.bend > 1.4 ? 1 : 0) +
+      (c.bend > 1.4 || c.loose > 1 || c.hidden ? 1 : 0) +
       (['gate', 'drop', 'stairs', 'climb', 'jump', 'leap', 'twins', 'chicane'].includes(feature) ? 1 : 0),
   );
   return hole;

@@ -24,7 +24,7 @@ export function findObjects(R) {
   const out = [];
   R.things.list.forEach((cells, id) => {
     const area = cells.length * CELL * CELL;
-    if (cells.length < 6 || area > 0.4) return;
+    if (cells.length < 4 || area > 0.4) return;
     const pts = cells.map(centre),
       c = [0, 1].map((k) => pts.reduce((s, p) => s + p[k], 0) / pts.length),
       size = Math.max(...pts.map((p) => Math.hypot(p[0] - c[0], p[1] - c[1]))) + CELL / 2;

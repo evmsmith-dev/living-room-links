@@ -227,6 +227,19 @@ export class RoomMap {
         tall[i] = 0.045;
       }
     }
+    // Something as small as a toy covers only a few squares. Give it a little more, so the ball can't slip through it.
+    for (const cells of groups(thing).list) {
+      if (cells.length > 8 || cells.length < 2) continue;
+      const h = Math.max(...cells.map((i) => tall[i]));
+      if (h > 0.6) continue;
+      for (const i of cells)
+        for (const j of [i, i - 1, i + 1, i - N, i + N, i - N - 1, i - N + 1, i + N - 1, i + N + 1]) {
+          if (j < 0 || j >= n) continue;
+          free[j] = 0;
+          thing[j] = 1;
+          tall[j] = Math.max(tall[j] < 0.02 ? 0 : tall[j], h);
+        }
+    }
     const clear = signed(free),
       patch = new Uint8Array(n).fill(255),
       own = new Uint8Array(n).fill(255),

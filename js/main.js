@@ -125,7 +125,7 @@ function welcome() {
     (S.at === 0 && S.holes.length < S.count ? `There’s room for ${S.holes.length} different holes here. ` : '') +
       h.why +
       ' ' +
-      (PART[h.feature] || WORLD[h.theme](h.tint)),
+      (h.kind === 'gauntlet' && !h.hidden ? '' : PART[h.feature] || WORLD[h.theme](h.tint)),
   );
 }
 
@@ -490,6 +490,7 @@ const PART = {
   leap: 'Too soft, and it rolls back down.',
   climb: 'Too soft, and it rolls back down.',
   island: ' ',
+  gauntlet: 'The cup is hiding behind them.',
   fan: 'A fan blows across the middle, so aim into the breeze.',
   boost: 'Yellow arrows speed the ball up.',
   spinner: 'Time your putt past the spinning arm.',
@@ -684,7 +685,7 @@ function scanning(t) {
       : S.stairs
         ? 'Found your stairs! They’ll be one of your holes. Keep looking around, or build it now.'
         : S.eyes.depth
-          ? 'That’s enough for a course. Got stairs? Stay on the floor and look slowly from the bottom step to well above your waist.'
+          ? 'That’s enough for a course. Want it harder? Put books, boxes or toys on the floor, look at them, then build.'
           : 'That’s enough for a course. Keep looking around for more holes, or build it now.';
 }
 

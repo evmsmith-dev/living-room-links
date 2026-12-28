@@ -61,7 +61,7 @@ test('works offline, then updates to a new GitHub build when asked', async ({ pa
     server.closeAllConnections();
     await page.reload();
     await page.getByRole('button', { name: 'Kitchen' }).click();
-    await expect(page.locator('#holeName')).toHaveText('The Long Straight');
+    await expect(page.locator('#holeName')).toHaveText(/^The /);
     await context.setOffline(false);
 
     // The same files in a later GitHub build are not an update
