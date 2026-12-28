@@ -5,7 +5,7 @@ import * as builder from './builder.js';
 import { NAMES, thingAt } from './found.js';
 import { pack } from './report.js';
 import { ROOMS, copyRoom, mapRoom } from './rooms.js';
-import { newBall, putt, roll, rattle, wake, rescue } from './physics.js';
+import { newBall, putt, roll, rollAll, rattle, wake, rescue } from './physics.js';
 import * as W from './world.js';
 import { canAR, startAR } from './ar.js';
 import * as sound from './sound.js';
@@ -169,6 +169,7 @@ function passPhone(word = 'Pass to') {
   const P = S.party,
     p = P.players[me()],
     seat = P.seats[me()];
+  for (const q of P.seats) q.fell = false;
   S.phase = 'pass';
   S.aim = null;
   S.ball = seat.ball;
@@ -189,17 +190,35 @@ function passPhone(word = 'Pass to') {
   $('pass').hidden = false;
   $('ready').focus({ preventScroll: true });
 }
-// The others' balls wait where they stopped. Nobody sees a ball still on the tee, or one in the cup.
+// The others' balls wait where they stopped, and can be hit. A ball still on the tee, or in the cup, isn't there.
+const others = () =>
+  S.party?.order
+    ? S.party.seats
+        .map((q, i) => ({ q, i, ball: q.ball, p: S.party.players[i] }))
+        .filter(({ q, i }) => i !== me() && q.strokes && (!q.done || q.fell))
+    : [];
 function waitingBalls() {
-  const P = S.party;
-  W.otherBalls(
-    P
-      ? P.seats
-          .map((q, i) => ({ ...q, i }))
-          .filter((q) => q.i !== me() && q.strokes && !q.done)
-          .map((q) => ({ x: q.ball.x, y: q.ball.y, z: q.ball.z, c: COLORS[P.players[q.i].color].c }))
-      : [],
-  );
+  W.otherBalls(others().map(({ ball, p }) => ({ ...ball, c: COLORS[p.color].c })));
+}
+// Once every ball has stopped: a ball that was hit plays on from where it ended up, and counts if it went in.
+// Off the course, it goes back to where it was, at no cost. Returns something to say, or ''.
+function bumped() {
+  let say = '';
+  for (const { q, ball, p } of others()) {
+    if (!ball.struck) continue;
+    ball.struck = false;
+    S.party.stats[me()].bumps++;
+    if (ball.in) {
+      q.done = q.fell = true;
+      say = `You knocked ${p.name}’s ball into the cup! ${p.name} is done in ${q.strokes}.`;
+    } else if (ball.out) {
+      rescue(S.holes[S.at], ball);
+      say ||= `${p.name}’s ball flew off, so it goes back where it was.`;
+    } else say ||= `You bumped ${p.name}’s ball. It plays from there now.`;
+  }
+  waitingBalls();
+  if (say) tip(say, 4000);
+  return say;
 }
 $('ready').onclick = () => {
   const P = S.party,
@@ -214,7 +233,7 @@ $('ready').onclick = () => {
   P.opened = true;
 };
 // After a putt that didn't go in. Returns true if the phone moves on.
-function partyRest() {
+function partyRest(news) {
   const P = S.party,
     seat = P.seats[me()];
   seat.strokes = S.strokes;
@@ -235,7 +254,7 @@ function partyRest() {
     ) !== P.turn
   ) {
     S.phase = 'wait';
-    setTimeout(partyNext, 900);
+    setTimeout(partyNext, news ? 3000 : 900);
     return true;
   }
   return false;
@@ -463,7 +482,7 @@ function gather() {
         order: null,
         seats: [],
         turn: 0,
-        stats: crew.people.map(() => ({ aces: 0, air: 0, lost: 0 })),
+        stats: crew.people.map(() => ({ aces: 0, air: 0, lost: 0, bumps: 0 })),
       }
     : null;
   if (!S.party) {
@@ -1236,7 +1255,7 @@ $('next').onclick = () => {
 $('again').onclick = () => {
   S.scores = [];
   if (S.party)
-    Object.assign(S.party, { order: null, stats: S.party.players.map(() => ({ aces: 0, air: 0, lost: 0 })) });
+    Object.assign(S.party, { order: null, stats: S.party.players.map(() => ({ aces: 0, air: 0, lost: 0, bumps: 0 })) });
   startHole(0);
 };
 $('home').onclick = leave;
@@ -1439,7 +1458,9 @@ export function tick(ms, frame) {
         W.aimArrow(b, null);
       }
     }
-    if (b.moving) {
+    const near = others(),
+      balls = [b, ...near.map((q) => q.ball)];
+    if (balls.some((q) => q.moving)) {
       const wasAir = b.air;
       // Slow down for the last few inches, when it might just drop
       const c = Math.hypot(b.x - h.cup[0], b.z - h.cup[1]),
@@ -1447,7 +1468,19 @@ export function tick(ms, frame) {
         tense =
           !W.calm && c < 0.2 && v > 0.1 && v < 1.4 && !b.air && b.vx * (h.cup[0] - b.x) + b.vz * (h.cup[1] - b.z) > 0;
       S.pace = (S.pace ?? 1) + ((tense ? 0.4 : 1) - (S.pace ?? 1)) * Math.min(1, dt * 14);
-      roll(h, b, dt * S.pace, t);
+      if (near.length) {
+        rollAll(h, balls, dt * S.pace, t);
+        waitingBalls();
+        const hard = Math.max(...balls.map((q) => q.clack || 0));
+        if (hard > 0.03) sound.clack(hard);
+        for (const q of balls) q.clack = 0;
+        for (const { ball } of near) {
+          if (ball.hit > 0.15) sound.knock(ball.hit, ball.hitReal);
+          if (ball.rim > 0.15) sound.rim(ball.rim);
+          ball.hit = ball.rim = 0;
+          ball.hitReal = false;
+        }
+      } else roll(h, b, dt * S.pace, t);
       sound.rolling(b.moving && !b.air && !b.over ? v : 0, surfaceAt(h, b.x, b.z));
       // the longest flight wins a prize at the end of a party
       S.flight = b.air ? (S.flight || 0) + dt * S.pace : 0;
@@ -1458,11 +1491,13 @@ export function tick(ms, frame) {
       if (b.rim > 0.15) sound.rim(b.rim);
       b.rim = 0;
     }
-    if (S.phase === 'roll' && !b.moving) {
+    if (S.phase === 'roll' && !balls.some((q) => q.moving)) {
       sound.rolling(0, 0);
+      const news = bumped();
       if (b.in) finish();
       else {
-        if (b.out) {
+        const lost = b.out;
+        if (lost) {
           rescue(h, b);
           S.strokes++;
           score();
@@ -1470,12 +1505,12 @@ export function tick(ms, frame) {
           sound.oops();
           tip('Out of bounds! That costs one extra stroke. Try again from the same spot.', 5000);
         }
-        const missed = b.popped;
+        const missed = b.popped && !news;
         S.phase = 'aim';
         faceCup();
-        if (S.party) partyRest();
+        if (S.party) partyRest(news);
         else $('skip').hidden = S.strokes < 8;
-        if (missed && !b.out)
+        if (missed && !lost)
           tip(
             missed > 0.3 ? 'Too fast! It popped out of the cup.' : 'So close! It ran over the edge of the cup.',
             3500,
@@ -1483,14 +1518,16 @@ export function tick(ms, frame) {
       }
     }
   }
-  if (b?.in) {
-    rattle(h, b, dt);
-    if (b.tap && t - (S.tapped || 0) > 0.045) {
+  const fallen = S.party ? others().filter((q) => q.ball.in) : [];
+  for (const q of b?.in ? [b, ...fallen.map((f) => f.ball)] : fallen.map((f) => f.ball)) {
+    rattle(h, q, dt);
+    if (q.tap && t - (S.tapped || 0) > 0.045) {
       S.tapped = t;
-      sound.tap(b.tap);
+      sound.tap(q.tap);
     }
-    b.tap = 0;
+    q.tap = 0;
   }
+  if (fallen.length) waitingBalls();
   W.updateWorld(dt, t, S.phase === 'menu' ? null : b);
   if (b) {
     eyeCam().getWorldPosition(eye);

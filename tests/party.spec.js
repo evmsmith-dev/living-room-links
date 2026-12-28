@@ -112,6 +112,39 @@ test('passing after each putt, with the 8 stroke limit', async ({ page }) => {
   await expect(page.locator('#doneTitle')).toHaveText('That hole’s a tie', { timeout: 10_000 });
 });
 
+test('a putt can bump another ball, even into the cup', async ({ page }) => {
+  await setUp(page, ['Ava', 'Ben'], 'After each putt');
+  await page.getByRole('button', { name: 'Bedroom' }).click();
+  // Puts a ball on the way to the cup, this far from it
+  const place = (seat, far) =>
+    page.evaluate(
+      ([i, d]) => {
+        const { S } = window.lab,
+          h = S.holes[S.at],
+          b = S.party.seats[i].ball,
+          q = h.path.findLast((p) => Math.hypot(p[0] - h.cup[0], p[1] - h.cup[1]) > 0.2),
+          l = Math.hypot(q[0] - h.cup[0], q[1] - h.cup[1]);
+        h.parts = [];
+        b.x = h.cup[0] + ((q[0] - h.cup[0]) / l) * d;
+        b.z = h.cup[1] + ((q[1] - h.cup[1]) / l) * d;
+        S.party.seats[i].strokes ||= 1;
+      },
+      [seat, far],
+    );
+  await ready(page, 'Ava');
+  await place(1, 0.12);
+  await place(0, 0.22);
+  await page.evaluate(() => {
+    const { S, putt } = window.lab,
+      h = S.holes[S.at];
+    putt(Math.atan2(h.cup[0] - S.ball.x, h.cup[1] - S.ball.z), 0.2);
+  });
+  await expect(page.locator('#tip')).toContainText('You knocked Ben’s ball into the cup!', { timeout: 15_000 });
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/party-bump.png` });
+  expect(await page.evaluate(() => window.lab.S.party.seats[1].done)).toBe(true);
+  expect(await page.evaluate(() => window.lab.S.party.stats[0].bumps)).toBe(1);
+});
+
 test('names are checked, colors never clash, and ending asks first', async ({ page }) => {
   await page.getByRole('button', { name: 'Party', exact: true }).click();
   await page.getByLabel('Player 1’s name').fill('Ava');

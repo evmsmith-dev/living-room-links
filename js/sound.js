@@ -133,6 +133,14 @@ export function drop() {
   tone(150, 0.02, 0.16, 0.18, 'sine', 0.7);
   buzz([25, 45, 20]);
 }
+// Ball on ball: a hard, bright click
+export function clack(v) {
+  const k = Math.min(1, v / 2);
+  burst(4200, 2, 0, 0.018, 0.3 + k * 0.6);
+  tone(2900, 0, 0.045, 0.05 + k * 0.12, 'sine', 0.95);
+  tone(1500, 0, 0.03, 0.05 + k * 0.1, 'sine');
+  buzz(10 + k * 25);
+}
 export function tap(v) {
   const k = Math.min(1, v / 1.2),
     f = 600 + Math.random() * 160;

@@ -4,23 +4,23 @@ Augmented reality mini golf that turns any room into a course. It maps your floo
 
 ## How the room shapes the course
 
-| In your room | On the course |
-| --- | --- |
-| The longest clear floor | A long straight with a windmill |
-| A gap between two things | A gate in the gap |
-| Something to go around | A course that bends around it |
-| A coffee table or other low top | A tee on top, with a drop to the floor |
-| A book or stack of books | A low ramp and a jump |
-| A box or footstool | A bigger jump, or an island to play around |
-| A couch or low table | A ramp up to a cup on top |
-| A staircase | A tee a few steps up, so the ball tumbles down to the floor |
+| In your room                                            | On the course                                                  |
+| ------------------------------------------------------- | -------------------------------------------------------------- |
+| The longest clear floor                                 | A long straight with a windmill                                |
+| A gap between two things                                | A gate in the gap                                              |
+| Something to go around                                  | A course that bends around it                                  |
+| A coffee table or other low top                         | A tee on top, with a drop to the floor                         |
+| A book or stack of books                                | A low ramp and a jump                                          |
+| A box or footstool                                      | A bigger jump, or an island to play around                     |
+| A couch or low table                                    | A ramp up to a cup on top                                      |
+| A staircase                                             | A tee a few steps up, so the ball tumbles down to the floor    |
 | Two or more loose things, such as toys, books and boxes | An obstacle course that threads between them, as the last hole |
-| A rug | A different surface where the rug is |
-| The side of a sofa or wall | A run beside it, guarded by a robot vacuum |
-| Something tall | A cup at its foot, with a fan blowing across the course |
-| The most boxed-in corner | A tucked-away cup guarded by a spinning arm |
-| The longest walk | A long hole with speed arrows |
-| Turning the lights off | Everything glows, and fireflies show the way to the cup |
+| A rug                                                   | A different surface where the rug is                           |
+| The side of a sofa or wall                              | A run beside it, guarded by a robot vacuum                     |
+| Something tall                                          | A cup at its foot, with a fan blowing across the course        |
+| The most boxed-in corner                                | A tucked-away cup guarded by a spinning arm                    |
+| The longest walk                                        | A long hole with speed arrows                                  |
+| Turning the lights off                                  | Everything glows, and fireflies show the way to the cup        |
 
 Colours nearby pick the surface. Brown makes slow sand, red makes fast lava, blue makes a river that flows to the cup, green makes a bumpy meadow, dark makes space where the cup pulls the ball in, and pale makes slippery ice.
 
@@ -54,6 +54,7 @@ Two to six people take turns on one phone, in your room or a practice room. Choo
 
 - Pass the phone after each hole or after each putt.
 - Fewest putts wins. Whoever did best on the last hole tees off first, and a tie shares the place.
+- When you pass after each putt, balls hit each other. A ball that gets bumped plays on from where it stops. If it's knocked into the cup, its owner is done, with no extra stroke. If it's knocked off the course, it goes back where it was for free.
 - After 8 strokes you pick the ball up, so nobody waits long.
 - The end shows the full scorecard, with prizes such as the longest flight.
 

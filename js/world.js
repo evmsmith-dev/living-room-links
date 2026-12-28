@@ -1121,6 +1121,7 @@ const waiting = Array.from({ length: 5 }, () => {
   const m = new THREE.Mesh(ballMesh.geometry, ballMesh.material.clone());
   m.castShadow = true;
   m.visible = false;
+  m.userData.last = [0, 0];
   root.add(m);
   return m;
 });
@@ -1133,23 +1134,29 @@ export function otherBalls(list) {
     const q = list[i];
     m.visible = !!q;
     if (!q) return;
+    turn(m, q);
     m.position.set(q.x, q.y + LIFT + BALL, q.z);
+    m.renderOrder = deepCup && (q.in || q.over) ? -19 : 0;
     m.material.color.set(q.c);
   });
 }
 const axis = new THREE.Vector3(),
   spin = new THREE.Quaternion(),
   eye = new THREE.Vector3();
-let last = [0, 0];
 const ahead = new THREE.Vector3();
-export function drawBall(b, show, playing, eyeWorld) {
-  ballMesh.visible = show;
-  const dx = b.x - last[0],
+// Rolls the picture of a ball as far as the ball has moved
+ballMesh.userData.last = [0, 0];
+function turn(m, b) {
+  const last = m.userData.last,
+    dx = b.x - last[0],
     dz = b.z - last[1],
     d = Math.hypot(dx, dz);
-  if (d > 1e-5 && d < 0.3)
-    ballMesh.quaternion.premultiply(spin.setFromAxisAngle(axis.set(dz / d, 0, -dx / d), d / BALL));
-  last = [b.x, b.z];
+  if (d > 1e-5 && d < 0.3) m.quaternion.premultiply(spin.setFromAxisAngle(axis.set(dz / d, 0, -dx / d), d / BALL));
+  m.userData.last = [b.x, b.z];
+}
+export function drawBall(b, show, playing, eyeWorld) {
+  ballMesh.visible = show;
+  turn(ballMesh, b);
   ballMesh.position.set(b.x, b.y + LIFT + BALL, b.z);
   ballMesh.renderOrder = deepCup && (b.in || b.over) ? -19 : 0;
   halo.visible = show && playing && !b.moving;

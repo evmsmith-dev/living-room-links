@@ -443,6 +443,49 @@ export function roll(h, b, dt, t) {
   }
   if (!b.moving) b.left = 0;
 }
+// ---- Several balls at once, in a party ----
+// Golf balls weigh the same and are very springy, so a straight hit hands nearly all the speed over
+function clash(h, a, b) {
+  if (!(a.moving || b.moving) || a.in || b.in || a.out || b.out) return;
+  const dx = a.x - b.x,
+    dy = a.y - b.y,
+    dz = a.z - b.z,
+    d = Math.hypot(dx, dy, dz);
+  if (d >= BALL * 2 || d < 1e-6) return;
+  const n = [dx / d, dy / d, dz / d],
+    v = (a.vx - b.vx) * n[0] + (a.vy - b.vy) * n[1] + (a.vz - b.vz) * n[2];
+  if (v >= 0) return; // already parting
+  const j = -v * 0.93,
+    over = BALL * 2 - d;
+  for (const [q, way] of [
+    [a, 1],
+    [b, -1],
+  ]) {
+    if (!q.moving) Object.assign(q, { moving: true, age: 0, from: [q.x, q.z], popped: 0, over: false, struck: true });
+    q.vx += way * n[0] * j;
+    q.vz += way * n[2] * j;
+    const up = way * n[1];
+    // only the higher ball is thrown up, because the lower one has the ground under it
+    if (up > 0.25) {
+      q.vy += up * j;
+      q.air = q.vy > 0.1;
+    }
+    q.x += (way * n[0] * over) / 2;
+    q.z += (way * n[2] * over) / 2;
+  }
+  a.clack = Math.max(a.clack || 0, -v);
+}
+export function rollAll(h, balls, dt, t) {
+  const first = balls[0];
+  first.left = (first.left || 0) + dt;
+  while (first.left > STEP && balls.some((b) => b.moving)) {
+    for (const b of balls) if (b.moving) step(h, b, t);
+    for (let i = 0; i < balls.length; i++) for (let k = 0; k < i; k++) clash(h, balls[k], balls[i]);
+    t += STEP;
+    first.left -= STEP;
+  }
+  if (!balls.some((b) => b.moving)) first.left = 0;
+}
 // A resting ball gets nudged on if a moving part reaches it
 export function wake(h, b, t) {
   if (b.moving || b.in || b.y > h.deckH + 0.2) return;

@@ -57,6 +57,8 @@ export function awards(players, stats) {
   if (aces) out.push(['Hole in one', names((s) => s.aces === aces) + (aces > 1 ? `, ${aces} times` : '')]);
   const air = Math.max(...stats.map((s) => s.air));
   if (air > 0.25) out.push(['Longest flight', `${names((s) => s.air === air)}, ${air.toFixed(1)} seconds`]);
+  const bumps = Math.max(...stats.map((s) => s.bumps || 0));
+  if (bumps) out.push(['Most balls bumped', `${names((s) => s.bumps === bumps)}, ${bumps}`]);
   const lost = Math.max(...stats.map((s) => s.lost));
   if (lost) out.push(['Off the course most', names((s) => s.lost === lost)]);
   return out;

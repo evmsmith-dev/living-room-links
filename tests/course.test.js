@@ -6,7 +6,7 @@ import { designCourse, field, seeded, BALL } from '../js/course.js';
 import { nameThings, stairsIn } from '../js/found.js';
 import { pack, unpack } from '../js/report.js';
 import { ROOMS, copyRoom, mapRoom } from '../js/rooms.js';
-import { newBall, putt, roll, rattle } from '../js/physics.js';
+import { newBall, putt, roll, rollAll, rescue, rattle } from '../js/physics.js';
 
 const course = (room, seed = 1, count = 6, level = 1) => {
   const m = new RoomMap();
@@ -482,4 +482,58 @@ test('the cup catches slow putts, pops fast ones out and turns the ones near its
     assert.ok(Math.hypot(b.x - h.cup[0], b.z - h.cup[1]) <= h.cupR - 0.02);
   }
   assert.ok(Math.abs(b.y - (b.cup - 0.1)) < 0.004 && Math.hypot(b.vx, b.vz) < 0.05);
+});
+
+test('balls hit each other in a party', () => {
+  const { holes } = course(copyRoom(ROOMS[0]), 1, 6),
+    h = { ...holes.find((q) => !q.lift && !q.stairs && !q.plat), parts: [] },
+    [x, z] = h.path[10],
+    at = (px, pz, vx = 0, vz = 0) => Object.assign(newBall(h), { x: px, z: pz, vx, vz, moving: !!(vx || vz) }),
+    speed = (b) => Math.hypot(b.vx, b.vz);
+  // head on: the speed is handed over
+  let a = at(x - 0.07, z, 1),
+    b = at(x, z);
+  for (let k = 0; k < 8; k++) rollAll(h, [a, b], 1 / 240, 0);
+  assert.ok(b.moving && b.struck && speed(b) > 0.75 && speed(a) < 0.2, `${speed(a)}, ${speed(b)}`);
+  // off centre: they part at an angle, and nothing is gained
+  a = at(x - 0.07, z + 0.03, 1);
+  b = at(x, z);
+  for (let k = 0; k < 10; k++) rollAll(h, [a, b], 1 / 240, 0);
+  assert.ok(a.vz > 0.1 && b.vz < -0.1);
+  assert.ok(speed(a) ** 2 + speed(b) ** 2 < 1);
+  // over the top
+  a = Object.assign(at(x - 0.1, z, 2), { y: 0.09, air: true });
+  b = at(x, z);
+  for (let k = 0; k < 16; k++) rollAll(h, [a, b], 1 / 240, 0);
+  assert.ok(!b.moving && a.x > x);
+  // into the cup
+  a = at(h.cup[0] - h.cupR - 0.12, h.cup[1], 1);
+  b = at(h.cup[0] - h.cupR - 0.03, h.cup[1]);
+  for (let k = 0; k < 600 && (b.moving || k < 40); k++) rollAll(h, [a, b], 1 / 240, 0);
+  assert.ok(b.in, 'knocked in');
+  // six balls at once on every kind of hole: all come to rest, on the course, never inside each other
+  const r = seeded(12);
+  let hits = 0;
+  for (const q of holes)
+    for (let k = 0; k < 12; k++) {
+      const balls = [0, 1, 2, 3, 4, 5].map((i) => {
+        const o = newBall(q);
+        if (i) {
+          putt(o, r() - 0.5, r() - 0.5, r());
+          for (let t = 0; o.moving; t += 1 / 60) roll(q, o, 1 / 60, t);
+          if (o.out) rescue(q, o);
+        }
+        return o;
+      });
+      const ang = r() * 6.3;
+      putt(balls[0], Math.cos(ang), Math.sin(ang), 0.3 + r() * 0.7);
+      let t = 0;
+      for (; t < 60 && balls.some((o) => o.moving); t += 1 / 60) rollAll(q, balls, 1 / 60, t);
+      assert.ok(t < 60, 'they all stop');
+      hits += balls.filter((o) => o.struck).length;
+      for (const o of balls)
+        assert.ok(o.in || o.out || field(q, q.d, o.x, o.z) > 0, `${q.name}: a ball left the course`);
+    }
+  console.log(`  ${hits} balls bumped in 72 putts among five others`);
+  assert.ok(hits > 5);
 });
