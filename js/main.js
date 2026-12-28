@@ -326,25 +326,23 @@ function partyCard() {
     );
     return tr;
   };
-  $('heads').replaceChildren(
-    row('th', [
-      'Hole',
-      'Par',
-      ...P.players.map((p) => {
-        const d = dot(p.color);
-        d.role = 'img';
-        d.ariaLabel = p.name;
-        return d;
-      }),
-    ]),
-  );
+  // Like a paper scorecard: holes along the top, then a row for each player in finishing order
+  const ball = (r) => {
+    const d = dot(r.color);
+    d.role = 'img';
+    d.ariaLabel = r.name;
+    return d;
+  };
+  $('card').classList.toggle('crowd', rows.length > 3);
+  $('heads').replaceChildren(row('th', ['Hole', ...S.scores.map((_, i) => i + 1)]));
   $('rows').replaceChildren(
-    ...S.scores.map((s, i) =>
+    row('td', ['Par', ...S.scores.map((s) => s.par)]),
+    ...rows.map((r) =>
       row('td', [
-        i + 1,
-        s.par,
-        ...s.strokes.map((n) => {
-          const q = document.createElement('i');
+        ball(r),
+        ...S.scores.map((s) => {
+          const q = document.createElement('i'),
+            n = s.strokes[r.seat];
           q.textContent = n;
           q.className = n < s.par ? 'under' : n > s.par ? 'over' : '';
           return q;
@@ -1489,7 +1487,7 @@ function finish(skipped) {
 function card() {
   S.phase = 'card';
   $('card').classList.toggle('many', !!S.party);
-  $('home').textContent = S.eyes ? 'Leave AR' : 'Pick another room';
+  $('home').textContent = S.eyes ? 'Leave AR' : 'Change room';
   $('cardList').hidden = $('awards').hidden = !S.party;
   $('bestNote').hidden = !!S.party;
   if (S.party) {
@@ -1761,6 +1759,7 @@ document.fonts.ready.then(() => S.phase === 'menu' && S.holes[S.at] && W.showHol
 if (location.hostname === 'localhost')
   window.lab = {
     S,
+    card,
     field,
     W,
     map,

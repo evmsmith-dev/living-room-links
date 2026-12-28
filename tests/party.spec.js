@@ -69,7 +69,8 @@ test('three players, passing after each hole, to a winner', async ({ page }) => 
   }
   await page.getByRole('button', { name: 'See who won' }).click();
   await expect(page.locator('#cardTitle')).toHaveText('Ben wins!');
-  await expect(page.locator('#rows tr')).toHaveCount(n);
+  await expect(page.locator('#rows tr')).toHaveCount(4); // par, then each player
+  await expect(page.locator('#heads th')).toHaveCount(n + 1);
   await page.waitForTimeout(400);
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/party-card.png` });
   // the same people again, from the first tee
@@ -175,4 +176,38 @@ test('names are checked, colors never clash, and ending asks first', async ({ pa
   await expect(page.locator('#pass')).toBeHidden();
   await expect(page.locator('#par')).toHaveText(/^Par \d$/);
   expect(await page.evaluate(() => Object.keys(localStorage).join())).not.toContain('party');
+});
+
+test('the scorecard fits on one screen', async ({ page }) => {
+  await page.getByRole('button', { name: 'Living room' }).click();
+  await expect(page.locator('#play')).toBeVisible({ timeout: 30_000 });
+  for (const [width, height] of [
+    [390, 760],
+    [412, 800],
+    [360, 640],
+  ]) {
+    await page.setViewportSize({ width, height });
+    for (const people of [0, 2, 6]) {
+      const over = await page.evaluate((n) => {
+        const { S, card } = window.lab,
+          names = ['Asher', 'Dad', 'Mia', 'Grandma Jo', 'Ben', 'Christopher'].slice(0, n);
+        S.party = n
+          ? {
+              players: names.map((name, color) => ({ name, color })),
+              stats: names.map((_, i) => ({ aces: i === 0 ? 2 : 0, air: i === 1 ? 1 : 0, lost: 0, bumps: i })),
+            }
+          : null;
+        S.scores = Array.from({ length: 9 }, (_, i) => ({
+          name: 'The Obstacle Course',
+          par: 3,
+          strokes: n ? names.map((_, k) => 1 + ((i + k) % 5)) : 1 + (i % 5),
+        }));
+        card();
+        const c = document.getElementById('card');
+        return [c.scrollHeight - c.clientHeight, c.scrollWidth - c.clientWidth];
+      }, people);
+      if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/fit-${width}-${people}.png` });
+      expect.soft(over, `${people} players on ${width} by ${height}`).toEqual([0, 0]);
+    }
+  }
 });

@@ -402,24 +402,77 @@ h3 {
   margin: 0;
   font-weight: 700;
 }
+/* The whole scorecard fits on one screen */
+#card {
+  max-height: 94%;
+  gap: 8px;
+  padding: 18px 16px 16px;
+}
+#card .ends {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 4px;
+}
+#card .ends button {
+  width: 100%;
+  padding-inline: 8px;
+}
+#card td {
+  padding-block: 2px;
+}
+#card td i {
+  width: 30px;
+  height: 30px;
+}
+#card .board-list {
+  margin: 0;
+}
+#card .board-list li {
+  min-height: 40px;
+}
+#card.many table {
+  table-layout: fixed;
+}
 #card.many th,
 #card.many td {
   width: auto;
   text-align: center;
-  padding-inline: 2px;
+  padding: 3px 0;
+}
+#card.many th:first-child,
+#card.many td:first-child {
+  width: 40px;
+  text-align: left;
 }
 #card.many td {
   font:
-    700 17px/1.2 Karla,
+    700 16px/1.2 Karla,
     sans-serif;
   color: var(--ink);
 }
 #card.many td .under {
   color: #c9301b;
 }
-#card.many th .dot {
-  width: 26px;
-  height: 26px;
+#card.many td i {
+  width: 28px;
+  height: 28px;
+}
+#card.many td .dot {
+  display: block;
+  width: 22px;
+  height: 22px;
+  margin-left: 4px;
+}
+#card.many.crowd .board-list li {
+  min-height: 31px;
+}
+#card.many.crowd td {
+  padding-block: 1px;
+}
+#card.many.crowd td i {
+  width: 25px;
+  height: 25px;
 }
 
 #updateBox:not([hidden]),
@@ -1037,5 +1090,18 @@ tr.total td {
   * {
     transition: none !important;
     animation: none !important;
+  }
+}
+@media (max-height: 700px) {
+  #card.many.crowd .board-list li {
+    min-height: 28px;
+  }
+  #card.many.crowd #awards {
+    gap: 0 14px;
+    font-size: 15px;
+  }
+  #card.many.crowd {
+    gap: 5px;
+    padding-block: 12px;
   }
 }
