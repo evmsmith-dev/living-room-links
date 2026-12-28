@@ -3,9 +3,10 @@ import { CELL, N, at, centre } from './room-map.js';
 import { SMALL, SOFT, SOLID } from './found.js';
 
 const AROUND = [-2, -1, 0, 1, 2].flatMap((a) => [-2, -1, 0, 1, 2].map((b) => [a * 3, b * 3]));
-// Things too low for the main scan, such as a stack of books, show as a small rise in the average floor height
+// Things too low for the main scan, such as a stack of books, show as a small rise in the average floor height.
+// Gives how far each square stands above the floor around it, or 0
 export function lowThings(map, free, thing) {
-  const found = new Uint8Array(N * N);
+  const rise = new Float32Array(N * N);
   for (let i = 0; i < N * N; i++) {
     if (thing[i] || map.avgN[i] < 3) continue;
     const near = [];
@@ -16,9 +17,18 @@ export function lowThings(map, free, thing) {
     if (near.length < 12) continue;
     near.sort((a, b) => a - b);
     // compare with the lower part of the surroundings, which is the bare floor
-    if (map.avg[i] - near[Math.floor(near.length * 0.35)] > 0.033) found[i] = 1;
+    const up = map.avg[i] - near[Math.floor(near.length * 0.35)];
+    if (up > 0.033) rise[i] = up;
   }
-  return found;
+  // A phone blurs small things into a faint halo, which can join two toys into one. Keep only the solid middle.
+  const out = rise.slice();
+  for (let i = 4 * N + 4; i < N * N - 4 * N - 4; i++) {
+    if (!rise[i]) continue;
+    let peak = 0;
+    for (let a = -4; a <= 4; a++) for (let b = -4; b <= 4; b++) peak = Math.max(peak, rise[i + a * N + b]);
+    if (rise[i] < peak * 0.55) out[i] = 0;
+  }
+  return out;
 }
 
 export function findObjects(R) {

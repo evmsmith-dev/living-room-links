@@ -216,7 +216,7 @@ export class RoomMap {
       for (const i of cells) {
         free[i] = 0;
         thing[i] = 1;
-        tall[i] = this.avg[i];
+        tall[i] = low[i];
       }
     }
     // Things the player tapped, in case the phone saw nothing there

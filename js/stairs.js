@@ -88,6 +88,29 @@ export function findStairs(thing, tall, free, sure = null) {
   return null;
 }
 
+// Stairs climb in a straight line. A couch against a wall sags below it: a level seat, a jump to the back, then the
+// wall. Real scans of stairs wander off the line as well, but not by sagging in the middle.
+function couchLike(s, thing, tall, free) {
+  const pts = [];
+  for (let t = 0.03; t < 1.75; t += 0.06) {
+    const h = [];
+    for (let w = -0.24; w < 0.25; w += 0.08) {
+      const i = at(...spotOn(s, t, w));
+      if (i >= 0 && (thing[i] || free[i])) h.push(thing[i] ? tall[i] : 0);
+    }
+    if (h.length > 2) pts.push([t, h.sort((a, b) => a - b)[h.length >> 1]]);
+  }
+  const mean = (list, k) => list.reduce((a, p) => a + p[k], 0) / (list.length || 1),
+    mt = mean(pts, 0),
+    mh = mean(pts, 1),
+    slope =
+      pts.reduce((a, p) => a + (p[0] - mt) * (p[1] - mh), 0) / (pts.reduce((a, p) => a + (p[0] - mt) ** 2, 0) || 1),
+    off = pts.map((p) => [p[0], p[1] - mh - slope * (p[0] - mt)]),
+    third = Math.floor(off.length / 3);
+  const sag = mean(off.slice(third, -third), 1) - (mean(off.slice(0, third), 1) + mean(off.slice(-third), 1)) / 2,
+    wander = Math.sqrt(off.reduce((a, p) => a + p[1] * p[1], 0) / (off.length || 1));
+  return sag < -0.01 && wander > 0.045;
+}
 function fit(slope, thing, tall, free, sure) {
   let best = null;
   const tryAt = (a, runs, rises, offs) => {
@@ -101,8 +124,7 @@ function fit(slope, thing, tall, free, sure) {
     if (seen.length < 90) return;
     for (const run of runs)
       for (const rise of rises) {
-        // steeper than this isn't a home staircase, but a couch with a wall behind it often looks so
-        if (rise / run > (sure ? 1 : 0.86) || rise / run < 0.42) continue;
+        if (rise / run > 1 || rise / run < 0.42) continue;
         for (const off of offs) {
           let e = 0,
             count = 0;
@@ -168,6 +190,7 @@ function fit(slope, thing, tall, free, sure) {
         if (i >= 0 && thing[i] && Math.abs(tall[i] - (k + 1) * s.rise) < 0.17) higher++;
       }
   if (higher < 17 && !sure) return null; // of 30
+  if (!sure && couchLike(s, thing, tall, free)) return null;
   s.steps = steps;
   const strip = (w) => {
     let sum = 0;

@@ -879,24 +879,66 @@ test('a couch or bed against a tall wall of furniture gets its own name', () => 
   assert.ok(names.length <= 3, names.join());
 });
 // Shapes learned from scans of real rooms. The scans themselves are private, so these only imitate them.
-test('a couch with a wall behind it is never stairs', () => {
-  const r = seeded(6);
-  let wrong = 0;
-  for (let k = 0; k < 16; k++) {
-    const m = new RoomMap(),
-      steep = 0.88 + r() * 0.2;
-    for (let n = 0; n < 90000; n++) {
-      const t = -2.4 + r() * 4.2,
-        w = (r() - 0.5) * 3;
-      // smeared by the phone into one long slope: seat, back, then the wall
-      const h = t < 0 ? 0 : 0.2 + t * steep + 0.05 * Math.sin(t * 9);
-      if (h > 2.1) continue;
-      m.add(t, h + (r() + r() + r() - 1.5) * 0.06, w, null, 0.03);
-    }
-    if (stairsIn(m.read())) wrong++;
+test('a couch with a wall behind it is never stairs, and steep real stairs still are', () => {
+  const r = seeded(6),
+    scanOf = (height) => {
+      const m = new RoomMap();
+      for (let n = 0; n < 90000; n++) {
+        const t = -2.4 + r() * 5,
+          w = (r() - 0.5) * 3,
+          h = height(t, w);
+        if (h === null || h > 2.1) continue;
+        m.add(t, h + (r() + r() + r() - 1.5) * 0.06, w, null, 0.03);
+      }
+      return m.read();
+    };
+  let wrong = 0,
+    right = 0;
+  for (let k = 0; k < 14; k++) {
+    // a smeared couch: seat, a jump to the back, the top of the back, then the wall
+    const size = 0.85 + r() * 0.35,
+      shape = [
+        [0, 0.2],
+        [0.45, 0.42],
+        [0.65, 0.6],
+        [0.9, 1],
+        [1.2, 1.07],
+        [1.5, 1.6],
+        [2, 2.2],
+      ],
+      couch = (t) => {
+        if (t < 0) return 0;
+        const u = t / size,
+          q = shape.findIndex((p) => p[0] > u);
+        if (q < 1) return null;
+        const [a, ha] = shape[q - 1],
+          [b, hb] = shape[q];
+        return ha + ((hb - ha) * (u - a)) / (b - a);
+      };
+    if (stairsIn(scanOf(couch))) wrong++;
+    // stairs as steep as a phone makes them look, blurred until the steps hardly show, between two walls
+    const run = 0.2 + r() * 0.03,
+      rise = 0.19,
+      step = (t) => (t <= 0 ? 0 : (Math.floor(t / run) + 1) * rise),
+      blur = 0.05 + r() * 0.04;
+    if (
+      stairsIn(
+        scanOf((t, w) =>
+          t < -blur
+            ? 0
+            : Math.abs(w) > 0.4
+              ? t > 0
+                ? step(t) + 0.8
+                : 0
+              : (step(t - blur) + step(t) * 2 + step(t + blur)) / 4,
+        ),
+      )
+    )
+      right++;
   }
-  console.log(`  ${wrong} of 16 couches against a wall were taken for stairs`);
+  console.log(`  ${wrong} of 14 couches taken for stairs, and ${right} of 14 steep staircases found`);
   assert.equal(wrong, 0);
+  assert.ok(right > 11);
 });
 test('a rug partly in shadow is one surface', () => {
   const m = new RoomMap(),
@@ -933,4 +975,24 @@ test('a cluttered table with noisy heights can still be used', () => {
     holes.map((h) => h.kind).join(),
   );
   for (const h of holes) assert.ok(play(h), `${h.name} can be finished`);
+});
+test('two toys close together on a rug stay two toys', () => {
+  const m = new RoomMap(),
+    r = seeded(4),
+    toys = [
+      [-0.3, 0],
+      [0.32, 0.05],
+    ];
+  for (let n = 0; n < 120000; n++) {
+    const x = (r() - 0.5) * 5,
+      z = (r() - 0.5) * 3.4,
+      // the phone blurs each one into a bump with a wide, faint halo that meets the other's
+      h = Math.max(...toys.map((t) => 0.09 * Math.exp(-((Math.hypot(x - t[0], z - t[1]) / 0.17) ** 2)))),
+      halo = Math.abs(z) < 0.12 && Math.abs(x) < 0.4 ? 0.036 : 0;
+    m.add(x, Math.max(h, halo) + (r() - 0.5) * 0.01, z, null, 0.02);
+  }
+  const small = namesIn(m).filter((f) => f.kind !== 'rug');
+  assert.equal(small.length, 2, small.map((f) => f.kind).join());
+  const { holes } = designCourse(m, 1, 6);
+  assert.ok(holes.some((h) => ['jump', 'hill'].includes(h.kind)));
 });
