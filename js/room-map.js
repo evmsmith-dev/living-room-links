@@ -249,7 +249,33 @@ export class RoomMap {
         odd[i] = 1;
       }
     }
-    for (const c of groups(odd).list) if (c.length * CELL * CELL < 0.25) for (const i of c) patch[i] = 255;
+    // A rug is clearly another colour. The same carpet in different light is not.
+    const mean = (list) => {
+      const c = [0, 0, 0];
+      let n = 0;
+      for (const i of list) {
+        if (!this.inked[i]) continue;
+        n++;
+        c[0] += this.r[i];
+        c[1] += this.g[i];
+        c[2] += this.b[i];
+      }
+      return c.map((v) => v / (n || 1));
+    };
+    const bare = [];
+    for (let i = 0; i < n; i++) if (free[i] && !odd[i]) bare.push(i);
+    const base = mean(bare),
+      // compare the colour itself, with brightness mostly taken out
+      hue = (c) => {
+        const l = (c[0] + c[1] + c[2]) / 3 || 1;
+        return [((c[0] - l) / l) * 150, ((c[1] - l) / l) * 150, ((c[2] - l) / l) * 150, l * 0.45];
+      };
+    for (const c of groups(odd).list) {
+      const a = hue(base),
+        b = hue(mean(c));
+      if (c.length * CELL * CELL < 0.25 || Math.hypot(...a.map((v, k) => v - b[k])) < 34)
+        for (const i of c) patch[i] = 255;
+    }
     const things = groups(thing);
     return { map: this, free, thing, clear, patch, own, things, tall };
   }

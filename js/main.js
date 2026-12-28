@@ -9,6 +9,19 @@ import { canAR, startAR } from './ar.js';
 import * as sound from './sound.js';
 import { startUpdates } from './updates.js';
 import './install.js';
+import {
+  MIN,
+  MAX,
+  CAP,
+  COLORS,
+  cleanName,
+  nameProblem,
+  standings,
+  teeOrder,
+  nextTurn,
+  awards,
+  versusPar,
+} from './party.js';
 
 const $ = (id) => document.getElementById(id),
   { THREE } = W,
@@ -27,12 +40,13 @@ const S = {
   t: 0,
   seed: 1,
   aim: null,
+  party: null, // { players, per, order, seats, turn, stats } while a party is on
   keys: { a: 0, p: 0.4, on: false },
 };
 const cam = { az: 0.6, el: 0.85, dist: 2.1, to: new THREE.Vector3(), now: new THREE.Vector3() };
 
 function screen(name) {
-  for (const s of ['start', 'scan', 'play', 'done', 'card'])
+  for (const s of ['start', 'scan', 'play', 'done', 'card', 'party', 'pass', 'ask'])
     $(s).hidden = !(s === name || (s === 'play' && name === 'move'));
 }
 const ICONS = {
@@ -97,18 +111,346 @@ function startHole(i) {
       return li;
     }),
   );
-  banner(`Hole ${S.at + 1}`, h.name, `Par ${h.par}`);
   $('lamp').hidden = !!S.eyes;
   $('skip').hidden = true;
   score();
+  teach();
+  if (S.party) dealHole(h);
+  else welcome();
+}
+function welcome() {
+  const h = S.holes[S.at];
+  banner(`Hole ${S.at + 1}`, h.name, `Par ${h.par}`);
   tip(
     (S.at === 0 && S.holes.length < S.count ? `There’s room for ${S.holes.length} different holes here. ` : '') +
       h.why +
       ' ' +
       (PART[h.feature] || WORLD[h.theme](h.tint)),
   );
+}
 
-  teach();
+// ---- Party: everyone plays the same hole, passing one phone ----
+const dot = (c) => {
+  const s = document.createElement('span');
+  s.className = 'dot';
+  s.style.setProperty('--c', COLORS[c].c);
+  return s;
+};
+const me = () => S.party.order[S.party.turn]; // whose turn it is
+function dealHole(h) {
+  const P = S.party,
+    last = S.scores.at(-1)?.strokes;
+  P.order = teeOrder(P.players.length, last, P.order);
+  P.seats = P.players.map(() => ({ ball: newBall(h), strokes: 0, done: false }));
+  P.turn = 0;
+  P.opened = false;
+  passPhone('First up');
+}
+function passPhone(word = 'Pass to') {
+  const P = S.party,
+    p = P.players[me()],
+    seat = P.seats[me()];
+  S.phase = 'pass';
+  S.aim = null;
+  S.ball = seat.ball;
+  S.strokes = seat.strokes;
+  score();
+  W.aimArrow(S.ball, null);
+  W.ballColor(COLORS[p.color].c);
+  waitingBalls();
+  faceCup();
+  tip('');
+  $('passBall').style.setProperty('--c', COLORS[p.color].c);
+  $('passWord').textContent = word;
+  $('passName').textContent = p.name;
+  $('passInfo').textContent = seat.strokes
+    ? `Putt ${seat.strokes + 1} on hole ${S.at + 1}`
+    : `Hole ${S.at + 1}, ${S.holes[S.at].name}`;
+  list($('passScores'), S.scores.length ? standings(P.players, S.scores) : [], (r) => ['', r.total]);
+  $('pass').hidden = false;
+  $('ready').focus({ preventScroll: true });
+}
+// The others' balls wait where they stopped. Nobody sees a ball still on the tee, or one in the cup.
+function waitingBalls() {
+  const P = S.party;
+  W.otherBalls(
+    P
+      ? P.seats
+          .map((q, i) => ({ ...q, i }))
+          .filter((q) => q.i !== me() && q.strokes && !q.done)
+          .map((q) => ({ x: q.ball.x, y: q.ball.y, z: q.ball.z, c: COLORS[P.players[q.i].color].c }))
+      : [],
+  );
+}
+$('ready').onclick = () => {
+  const P = S.party,
+    p = P.players[me()];
+  $('pass').hidden = true;
+  S.phase = 'aim';
+  sound.blip(7);
+  $('holeNo').style.cssText = `background:${COLORS[p.color].c};color:${COLORS[p.color].ink}`;
+  $('par').textContent = `${p.name}, par ${S.holes[S.at].par}`;
+  if (P.opened) banner('', p.name, '');
+  else welcome();
+  P.opened = true;
+};
+// After a putt that didn't go in. Returns true if the phone moves on.
+function partyRest() {
+  const P = S.party,
+    seat = P.seats[me()];
+  seat.strokes = S.strokes;
+  if (S.strokes >= CAP) {
+    seat.strokes = CAP;
+    seat.done = true;
+    S.phase = 'wait';
+    banner('', 'Pick it up', `That’s ${CAP}, the most for one hole`);
+    setTimeout(partyNext, 2000);
+    return true;
+  }
+  if (
+    P.per === 'putt' &&
+    nextTurn(
+      P.seats.map((q) => q.done),
+      P.order,
+      P.turn,
+    ) !== P.turn
+  ) {
+    S.phase = 'wait';
+    setTimeout(partyNext, 900);
+    return true;
+  }
+  return false;
+}
+function partyNext() {
+  const P = S.party;
+  if (!P || !['wait', 'done'].includes(S.phase)) return; // the party ended while we waited
+  const n = nextTurn(
+    P.seats.map((q) => q.done),
+    P.order,
+    P.turn,
+  );
+  if (n >= 0) {
+    P.turn = n;
+    return passPhone();
+  }
+  const h = S.holes[S.at];
+  S.scores.push({ name: h.name, par: h.par, strokes: P.seats.map((q) => q.strokes) });
+  S.phase = 'done';
+  const here = S.scores.at(-1).strokes,
+    best = Math.min(...here),
+    won = P.players.filter((_, i) => here[i] === best);
+  $('doneTitle').textContent = won.length === 1 ? `${won[0].name} takes the hole` : 'That hole’s a tie';
+  $('doneText').textContent =
+    `Hole ${S.scores.length} of ${Math.max(S.holes.length, S.scores.length)}. Fewest putts wins.`;
+  $('soFar').textContent = '';
+  list($('doneList'), standings(P.players, S.scores), (r) => [`${here[r.seat]} here`, r.total]);
+  $('next').textContent = S.scores.length >= S.holes.length ? 'See who won' : 'Next hole';
+  screen('done');
+}
+// Places, balls and names, with whatever cells() adds
+function list(el, rows, cells) {
+  el.hidden = !rows.length;
+  el.replaceChildren(
+    ...rows.map((r) => {
+      const li = document.createElement('li'),
+        [now, sum] = cells(r);
+      for (const [cls, text] of [
+        ['place', r.place],
+        ['who', r.name],
+        ['now', now],
+        ['sum', sum],
+      ]) {
+        const s = document.createElement('span');
+        s.className = cls;
+        s.textContent = text;
+        li.append(s);
+      }
+      li.children[0].after(dot(r.color));
+      return li;
+    }),
+  );
+}
+function partyCard() {
+  const P = S.party,
+    rows = standings(P.players, S.scores),
+    won = rows.filter((r) => r.place === 1);
+  $('cardTitle').textContent = won.length > 1 ? 'It’s a tie!' : `${won[0].name} wins!`;
+  list($('cardList'), rows, (r) => [versusPar(r.over), r.total]);
+  const row = (tag, cells) => {
+    const tr = document.createElement('tr');
+    tr.append(
+      ...cells.map((c) => {
+        const q = document.createElement(tag);
+        q.append(c);
+        return q;
+      }),
+    );
+    return tr;
+  };
+  $('heads').replaceChildren(
+    row('th', [
+      'Hole',
+      'Par',
+      ...P.players.map((p) => {
+        const d = dot(p.color);
+        d.role = 'img';
+        d.ariaLabel = p.name;
+        return d;
+      }),
+    ]),
+  );
+  $('rows').replaceChildren(
+    ...S.scores.map((s, i) =>
+      row('td', [
+        i + 1,
+        s.par,
+        ...s.strokes.map((n) => {
+          const q = document.createElement('i');
+          q.textContent = n;
+          q.className = n < s.par ? 'under' : n > s.par ? 'over' : '';
+          return q;
+        }),
+      ]),
+    ),
+  );
+  const prizes = awards(P.players, P.stats);
+  $('awards').hidden = !prizes.length;
+  $('awards').replaceChildren(
+    ...prizes.flatMap(([what, who]) => {
+      const a = document.createElement('dt'),
+        b = document.createElement('dd');
+      a.textContent = what;
+      b.textContent = who;
+      return [a, b];
+    }),
+  );
+  sound.fanfare('ace');
+  W.cheer(S.holes[S.at].cup, S.ball.cup || 0, 1);
+}
+
+// Setting one up. The list stays while the game is open, and is never stored.
+const crew = { on: false, per: 'hole', people: [] };
+const freeColor = () => COLORS.findIndex((_, i) => !crew.people.some((p) => p.color === i));
+function person(name = '') {
+  crew.people.push({ name, color: freeColor() });
+}
+function drawCrew(focus = -1) {
+  $('people').replaceChildren(
+    ...crew.people.map((p, i) => {
+      const li = document.createElement('li'),
+        ball = document.createElement('button'),
+        name = document.createElement('input'),
+        x = document.createElement('button');
+      ball.append(dot(p.color));
+      ball.ariaLabel = `${COLORS[p.color].name} ball. Change color`;
+      ball.onclick = () => {
+        // the next color nobody has. With six players, swap with whoever has it.
+        const next = (p.color + 1) % COLORS.length,
+          free = [1, 2, 3, 4, 5]
+            .map((k) => (p.color + k) % COLORS.length)
+            .find((c) => !crew.people.some((q) => q.color === c));
+        const other = crew.people.find((q) => q.color === (free ?? next));
+        if (other) other.color = p.color;
+        p.color = free ?? next;
+        drawCrew();
+        $('people').children[i].firstElementChild.focus();
+      };
+      name.type = 'text';
+      name.maxLength = 15;
+      name.value = p.name;
+      name.placeholder = `Player ${i + 1}`;
+      name.ariaLabel = `Player ${i + 1}’s name`;
+      name.autocomplete = 'off';
+      name.enterKeyHint = i < crew.people.length - 1 ? 'next' : 'done';
+      name.oninput = () => {
+        p.name = name.value;
+        $('partyProblem').textContent = '';
+      };
+      name.onkeydown = (e) => {
+        if (e.key !== 'Enter') return;
+        const after = $('people').children[i + 1]?.querySelector('input');
+        after ? after.focus() : name.blur();
+      };
+      x.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+      x.ariaLabel = `Remove player ${i + 1}`;
+      x.hidden = crew.people.length <= MIN;
+      x.onclick = () => {
+        crew.people.splice(i, 1);
+        drawCrew();
+      };
+      li.append(ball, name, x);
+      return li;
+    }),
+  );
+  $('addPerson').hidden = crew.people.length >= MAX;
+  for (const b of $('per').children) b.ariaPressed = b.dataset.per === crew.per;
+  if (focus >= 0) $('people').children[focus].querySelector('input').focus();
+}
+function drawWho() {
+  $('solo').ariaPressed = !crew.on;
+  $('partyOpen').ariaPressed = crew.on;
+  $('partyLine').hidden = !crew.on;
+  if (!crew.on) return;
+  const balls = document.createElement('span'),
+    names = document.createElement('span'),
+    edit = document.createElement('span');
+  balls.className = 'balls';
+  balls.append(...crew.people.map((p) => dot(p.color)));
+  names.textContent =
+    crew.people.length > 3 ? `${crew.people.length} players` : crew.people.map((p) => p.name).join(', ');
+  edit.textContent = 'Change';
+  $('partyLine').replaceChildren(balls, names, edit);
+}
+$('partyOpen').onclick = $('partyLine').onclick = () => {
+  while (crew.people.length < MIN) person();
+  $('partyProblem').textContent = '';
+  drawCrew();
+  screen('party');
+  $('partyTitle').focus({ preventScroll: true });
+};
+$('addPerson').onclick = () => {
+  person();
+  drawCrew(crew.people.length - 1);
+};
+$('per').onclick = (e) => {
+  if (!e.target.dataset.per) return;
+  crew.per = e.target.dataset.per;
+  drawCrew();
+};
+$('partyGo').onclick = () => {
+  // an untouched name is fine: it becomes Player 1, Player 2 and so on
+  crew.people.forEach((p, i) => (p.name = cleanName(p.name) || `Player ${i + 1}`));
+  const problem = nameProblem(crew.people.map((p) => p.name));
+  $('partyProblem').textContent = problem;
+  if (problem) return;
+  crew.on = true;
+  drawWho();
+  screen('start');
+};
+$('partyBack').onclick = () => {
+  if (nameProblem(crew.people.map((p) => p.name))) crew.on = false;
+  drawWho();
+  screen('start');
+};
+$('solo').onclick = () => {
+  crew.on = false;
+  drawWho();
+};
+function gather() {
+  S.party = crew.on
+    ? {
+        players: crew.people.map(({ name, color }) => ({ name, color })),
+        per: crew.per,
+        order: null,
+        seats: [],
+        turn: 0,
+        stats: crew.people.map(() => ({ aces: 0, air: 0, lost: 0 })),
+      }
+    : null;
+  if (!S.party) {
+    W.ballColor(null);
+    $('holeNo').style.cssText = '';
+  }
 }
 // The first time, a hand shows how to putt. It stops at the first touch, and never comes back once you've putted.
 let taught = false;
@@ -188,6 +530,8 @@ function playRoom(r) {
   S.room = copyRoom(ROOMS[r]);
   S.seed = 1 + ((Math.random() * 1000) | 0);
   S.scores = [];
+  S.kept = S.keptParty = null;
+  gather();
   W.things.night = false;
   lampLabel();
   buildRoom();
@@ -204,7 +548,12 @@ function lampLabel() {
   $('lamp').ariaPressed = !W.things.night;
 }
 function menu() {
+  document.body.classList.remove('ar');
   S.phase = 'menu';
+  S.party = null;
+  W.ballColor(null);
+  W.otherBalls([]);
+  $('holeNo').style.cssText = '';
   S.eyes = null;
   S.seed = 3;
   S.room = copyRoom(ROOMS[0]);
@@ -230,6 +579,7 @@ $('ar').onclick = async () => {
       // Android stops AR when the screen locks or another app opens. Keep the scores for a new scan.
       const cut = !S.leaving && S.scores.length < S.holes.length && !['find', 'scan', 'card'].includes(S.phase);
       S.kept = cut || (S.kept && !S.leaving) ? (cut ? S.scores : S.kept) : null;
+      S.keptParty = S.kept ? S.party || S.keptParty : null;
       S.leaving = false;
       W.size();
       menu();
@@ -247,11 +597,15 @@ $('ar').onclick = async () => {
   map.clear();
   S.stairs = false;
   S.scores = S.kept || [];
-  S.kept = null;
+  if (S.keptParty) S.party = S.keptParty;
+  else if (S.kept) S.party = null;
+  else gather();
+  S.kept = S.keptParty = null;
   S.seed = 1 + ((Math.random() * 1000) | 0);
   W.clearHole();
   W.showRoom(null);
   W.backdrop(false);
+  document.body.classList.add('ar');
   S.phase = 'find';
   screen('scan');
   meter(0);
@@ -330,7 +684,7 @@ function scanning(t) {
       : S.stairs
         ? 'Found your stairs! They’ll be one of your holes. Keep looking around, or build it now.'
         : S.eyes.depth
-          ? 'That’s enough for a course. Got stairs? Stand on the floor and look slowly over the bottom few steps.'
+          ? 'That’s enough for a course. Got stairs? Stay on the floor and look slowly from the bottom step to well above your waist.'
           : 'That’s enough for a course. Keep looking around for more holes, or build it now.';
 }
 
@@ -615,52 +969,73 @@ $('sound').onclick = () => {
   }
 };
 $('skip').onclick = () => finish(true);
-$('quit').onclick = () => (S.eyes ? leaveAR() : menu());
+const leave = () => (S.eyes ? leaveAR() : menu());
+// Ending a party affects everyone, so check first
+$('quit').onclick = () => {
+  if (!S.party) return leave();
+  $('ask').hidden = false;
+  $('askStay').focus({ preventScroll: true });
+};
+$('passEnd').onclick = $('quit').onclick;
+$('askStay').onclick = () => ($('ask').hidden = true);
+$('askEnd').onclick = leave;
 $('next').onclick = () => {
   if (S.scores.length >= S.holes.length) return card();
   startHole(S.scores.length);
 };
 $('again').onclick = () => {
   S.scores = [];
+  if (S.party)
+    Object.assign(S.party, { order: null, stats: S.party.players.map(() => ({ aces: 0, air: 0, lost: 0 })) });
   startHole(0);
 };
-$('home').onclick = $('quit').onclick;
+$('home').onclick = leave;
 
+const RESULT = (strokes, n) =>
+  strokes === 1
+    ? 'Hole in one!'
+    : n <= -2
+      ? 'Eagle!'
+      : n === -1
+        ? 'Birdie!'
+        : n === 0
+          ? 'Par'
+          : n === 1
+            ? 'Bogey'
+            : 'In the cup';
+function celebrate(h) {
+  const n = S.strokes - h.par,
+    how = S.strokes === 1 ? 'ace' : n < 0 ? 'under' : n ? 'over' : 'par';
+  sound.drop();
+  sound.fanfare(how);
+  setTimeout(() => W.cheer(h.cup, S.ball.cup || 0, { ace: 1, under: 0.75, par: 0.45, over: 0.2 }[how]), 430);
+  banner('', RESULT(S.strokes, n), '');
+}
 function finish(skipped) {
-  const h = S.holes[S.at];
+  const h = S.holes[S.at],
+    n = S.strokes - h.par;
+  if (S.party) {
+    const P = S.party,
+      seat = P.seats[me()];
+    seat.strokes = Math.min(CAP, S.strokes);
+    seat.done = true;
+    if (S.strokes === 1) P.stats[me()].aces++;
+    S.phase = 'done';
+    celebrate(h);
+    setTimeout(partyNext, 2300);
+    return;
+  }
   S.scores.push({ name: h.name, par: h.par, strokes: S.strokes });
   S.phase = 'done';
-  const n = S.strokes - h.par;
-  if (!skipped) {
-    const how = S.strokes === 1 ? 'ace' : n < 0 ? 'under' : n ? 'over' : 'par';
-    sound.drop();
-    sound.fanfare(how);
-    setTimeout(() => W.cheer(h.cup, S.ball.cup || 0, { ace: 1, under: 0.75, par: 0.45, over: 0.2 }[how]), 430);
-  }
-  $('doneTitle').textContent = skipped
-    ? 'On to the next one'
-    : S.strokes === 1
-      ? 'Hole in one!'
-      : n <= -2
-        ? 'Eagle!'
-        : n === -1
-          ? 'Birdie!'
-          : n === 0
-            ? 'Par'
-            : n === 1
-              ? 'Bogey'
-              : 'In the cup';
-  if (!skipped) banner('', $('doneTitle').textContent, '');
+  if (!skipped) celebrate(h);
+  $('doneTitle').textContent = skipped ? 'On to the next one' : RESULT(S.strokes, n);
   $('doneText').textContent = skipped
     ? `Scored as ${S.strokes}.`
     : `${S.strokes} ${S.strokes === 1 ? 'putt' : 'putts'} on a par ${h.par}.`;
-  const plus = S.scores.reduce((a, s) => a + s.strokes - s.par, 0);
-  $('soFar').textContent =
-    S.scores.length > 1
-      ? plus
-        ? `${Math.abs(plus)} ${plus < 0 ? 'under' : 'over'} par so far`
-        : 'Level par so far'
-      : '';
+  const plus = S.scores.reduce((a, s) => a + s.strokes - s.par, 0),
+    so = versusPar(plus);
+  $('soFar').textContent = S.scores.length > 1 ? `${so[0].toUpperCase()}${so.slice(1)} so far` : '';
+  $('doneList').hidden = true;
   $('next').textContent = S.scores.length >= S.holes.length ? 'See the scorecard' : 'Next hole';
   setTimeout(
     () => {
@@ -671,6 +1046,15 @@ function finish(skipped) {
 }
 function card() {
   S.phase = 'card';
+  $('card').classList.toggle('many', !!S.party);
+  $('home').textContent = S.eyes ? 'Leave AR' : 'Pick another room';
+  $('cardList').hidden = $('awards').hidden = !S.party;
+  if (S.party) {
+    partyCard();
+    screen('card');
+    return;
+  }
+  $('heads').innerHTML = '<tr><th>Hole</th><th></th><th>Par</th><th>You</th></tr>';
   const sum = (k) => S.scores.reduce((a, s) => a + s[k], 0),
     n = sum('strokes') - sum('par');
   $('cardTitle').textContent = n < 0 ? `${-n} under par` : n ? `${n} over par` : 'Level par';
@@ -695,7 +1079,6 @@ function card() {
       },
     ),
   );
-  $('home').textContent = S.eyes ? 'Leave AR' : 'Pick another room';
   screen('card');
 }
 
@@ -783,8 +1166,7 @@ export function tick(ms, frame) {
     if (S.phase === 'find' || S.phase === 'scan') scanning(t);
     else if (S.eyes.night !== W.things.night) {
       W.things.night = S.eyes.night;
-      if (S.phase === 'aim')
-        tip(S.eyes.night ? 'The room got dark, so the fireflies came out.' : 'The lights are back on.', 5000);
+      if (S.phase === 'aim' && S.eyes.night) tip('The room got dark, so the fireflies came out.', 5000);
     }
   } else if (!S.eyes) {
     placeCamera(dt);
@@ -811,6 +1193,9 @@ export function tick(ms, frame) {
       S.pace = (S.pace ?? 1) + ((tense ? 0.4 : 1) - (S.pace ?? 1)) * Math.min(1, dt * 14);
       roll(h, b, dt * S.pace, t);
       sound.rolling(b.moving && !b.air ? v : 0, surfaceAt(h, b.x, b.z));
+      // the longest flight wins a prize at the end of a party
+      S.flight = b.air ? (S.flight || 0) + dt * S.pace : 0;
+      if (S.party) S.party.stats[me()].air = Math.max(S.party.stats[me()].air, S.flight);
       if (b.hit > 0.15) sound.knock(b.hit, b.hitReal || (wasAir && !b.air));
       b.hit = 0;
       b.hitReal = false;
@@ -823,12 +1208,14 @@ export function tick(ms, frame) {
           rescue(h, b);
           S.strokes++;
           score();
+          if (S.party) S.party.stats[me()].lost++;
           sound.oops();
           tip('Out of bounds! That costs one extra stroke. Try again from the same spot.', 5000);
         }
         S.phase = 'aim';
         faceCup();
-        $('skip').hidden = S.strokes < 8;
+        if (S.party) partyRest();
+        else $('skip').hidden = S.strokes < 8;
       }
     }
   }
@@ -845,7 +1232,7 @@ export function tick(ms, frame) {
   findBall(playing && $('lost').hidden);
   powerBar();
   demo(t);
-  sound.music(playing || S.phase === 'done');
+  sound.music(playing || ['done', 'pass', 'wait'].includes(S.phase));
   W.renderer.render(W.scene, W.camera);
 }
 // Phones sometimes take the graphics away when memory runs low. Rebuild the hole when they come back.

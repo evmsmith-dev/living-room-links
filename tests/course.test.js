@@ -125,8 +125,8 @@ test('stairs become a hole, however they are measured', () => {
     const m = new RoomMap(),
       height = (t) => (t <= 0 ? 0 : Math.min(9, Math.floor(t / run) + 1) * rise);
     // depth pictures smear the edges of steps, so blur the heights as well as adding noise
-    for (let n = 0; n < 60000; n++) {
-      const t = -2.4 + r() * 4,
+    for (let n = 0; n < 70000; n++) {
+      const t = -2.4 + r() * 4.9,
         w = (r() - 0.5) * 3.4;
       if (t > 0 && Math.abs(w) > half) continue;
       const h = t < -blur ? 0 : (height(t - blur) + height(t) * 2 + height(t + blur)) / 4;
@@ -142,6 +142,52 @@ test('stairs become a hole, however they are measured', () => {
   }
   console.log(`  found ${found} of ${tries} noisy staircases`);
   assert.ok(found >= tries * 0.85);
+});
+test('a carpet in two lights is one floor, and a rug is not', () => {
+  const floor = (left, right) => {
+    const m = new RoomMap();
+    for (let x = -1.6; x < 1.6; x += 0.05)
+      for (let z = -1.4; z < 1.4; z += 0.05) for (let k = 0; k < 4; k++) m.add(x, 0, z, x < 0 ? left : right);
+    const p = m.read().patch;
+    return p.some((v) => v < 6);
+  };
+  // the carpet in the photo: lit, and in shade
+  assert.equal(floor([152, 134, 118], [112, 100, 92]), false);
+  assert.equal(floor([150, 132, 118], [176, 168, 160]), false);
+  assert.equal(floor([152, 134, 118], [70, 105, 175]), true);
+  assert.equal(floor([199, 154, 99], [200, 50, 43]), true);
+});
+test('a blurry couch is a climb, not a staircase', () => {
+  // From a real photo: the sensor smeared a couch into one even slope
+  let climbs = 0,
+    tries = 0;
+  for (const blur of [0.05, 0.1, 0.16, 0.22])
+    for (let k = 0; k < 6; k++) {
+      const r = seeded(k * 31 + blur * 100),
+        seat = 0.42 + r() * 0.08,
+        back = 0.82 + r() * 0.25,
+        deep = 0.5 + r() * 0.15,
+        end = deep + 0.2 + r() * 0.15,
+        wide = 0.5 + r() * 0.9,
+        shape = (x, z) => (z < 0 || z > end || Math.abs(x) > wide ? 0 : z < deep ? seat : back),
+        m = new RoomMap();
+      for (let n = 0; n < 42000; n++) {
+        const x = (r() - 0.5) * 4,
+          z = -2 + r() * 3.4;
+        let h = 0;
+        for (let i = -3; i <= 3; i++) h += shape(x, z + (i * blur) / 3) / 7;
+        m.add(x, (z > 1.25 ? 1.6 : h) + (r() + r() + r() - 1.5) * 0.035, z, null, 0.025);
+      }
+      const holes = designCourse(m, k + 1, 6).holes;
+      assert.ok(!holes.some((h) => h.kind === 'stairs'), `blur ${blur}, couch ${k} is not stairs`);
+      const c = holes.find((h) => h.kind === 'climb');
+      tries++;
+      if (!c) continue;
+      climbs++;
+      assert.ok(play(c), 'the climb can be finished');
+    }
+  console.log(`  ${climbs} of ${tries} blurry couches became a climb`);
+  assert.ok(climbs / tries > 0.7);
 });
 test('ordinary furniture is never mistaken for stairs', () => {
   for (const room of ROOMS) {

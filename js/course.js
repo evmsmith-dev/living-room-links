@@ -222,6 +222,29 @@ function decks(R) {
     })
     .filter((d) => d.room > 0.15);
 }
+// A couch seat the sensor has blurred into a slope: still a big enough area at seat height to land on
+function seats(R) {
+  const band = new Uint8Array(N * N);
+  for (let i = 0; i < N * N; i++) if (R.thing[i] && R.tall[i] > 0.34 && R.tall[i] < 0.62) band[i] = 1;
+  return groups(band)
+    .list.filter((c) => c.length * CELL * CELL > 0.28)
+    .map((cells) => {
+      const mark = new Uint8Array(N * N),
+        hs = cells.map((i) => R.tall[i]).sort((a, b) => a - b);
+      for (const i of cells) mark[i] = 1;
+      const inside = signed(mark),
+        tee = cells.reduce((a, b) => (inside[b] > inside[a] ? b : a));
+      return {
+        h: hs[Math.floor(hs.length * 0.6)],
+        inside,
+        tee: centre(tee),
+        room: inside[tee],
+        id: R.things.id[tee],
+        blurry: true,
+      };
+    })
+    .filter((d) => d.room > 0.12);
+}
 function dropHoles(R, rand) {
   const out = [];
   for (const deck of decks(R)) {
@@ -346,8 +369,8 @@ function islandHole(R, things) {
 // A couch or table: a ramp shoots the ball up to a cup on top
 function climbHole(R, rand, avoid) {
   let best = null;
-  for (const deck of decks(R)) {
-    if (deck.h > 0.62) continue;
+  const flat = decks(R).filter((d) => d.h <= 0.62);
+  for (const deck of flat.length ? flat : seats(R)) {
     for (const d of TURNS) {
       const go = (t) => [deck.tee[0] + d[0] * t, deck.tee[1] + d[1] * t];
       let edge = 0;

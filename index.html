@@ -31,6 +31,11 @@
             <button class="plain" id="update">Update</button>
             <button class="text" id="updateLater">Later</button>
           </div>
+          <div id="who" class="seg" role="group" aria-label="Players">
+            <button id="solo" aria-pressed="true">Just me</button>
+            <button id="partyOpen" aria-pressed="false">Party</button>
+          </div>
+          <button id="partyLine" hidden></button>
           <div id="count" role="group" aria-label="Number of holes">
             <button data-n="4" aria-pressed="false">4 holes</button>
             <button data-n="6" aria-pressed="true">6 holes</button>
@@ -104,17 +109,51 @@
         I’ve lost my place. Hold still, then point the phone at the floor you scanned.
       </p>
 
+      <section id="party" class="sheet" aria-labelledby="partyTitle" hidden>
+        <h2 id="partyTitle" tabindex="-1">Party</h2>
+        <p>Take turns on this phone. Tap a ball to change its color.</p>
+        <ul id="people"></ul>
+        <button class="plain" id="addPerson">Add a player</button>
+        <p id="partyProblem" role="alert"></p>
+        <h3 id="passLabel">Pass the phone</h3>
+        <div id="per" class="seg light" role="group" aria-labelledby="passLabel">
+          <button data-per="hole" aria-pressed="true">After each hole</button>
+          <button data-per="putt" aria-pressed="false">After each putt</button>
+        </div>
+        <button class="go" id="partyGo">Pick where to play</button>
+        <button class="text" id="partyBack">Back</button>
+      </section>
+
+      <section id="pass" role="dialog" aria-labelledby="passName" hidden>
+        <div id="passBall" aria-hidden="true"></div>
+        <p id="passWord"></p>
+        <h2 id="passName"></h2>
+        <p id="passInfo"></p>
+        <ol id="passScores" class="board-list"></ol>
+        <button class="go" id="ready">I’m ready</button>
+        <button class="text" id="passEnd">End the party</button>
+      </section>
+
+      <section id="ask" class="sheet" role="dialog" aria-labelledby="askTitle" hidden>
+        <h2 id="askTitle">End the party?</h2>
+        <p>It ends for everyone, without a winner.</p>
+        <button class="go" id="askStay">Keep playing</button>
+        <button class="plain" id="askEnd">End the party</button>
+      </section>
+
       <section id="done" class="sheet" hidden>
         <h2 id="doneTitle"></h2>
         <p id="doneText"></p>
         <p id="soFar"></p>
+        <ol id="doneList" class="board-list" hidden></ol>
         <button class="go" id="next">Next hole</button>
       </section>
 
       <section id="card" class="sheet" hidden>
         <h2 id="cardTitle"></h2>
+        <ol id="cardList" class="board-list" hidden></ol>
         <table>
-          <thead>
+          <thead id="heads">
             <tr>
               <th>Hole</th>
               <th></th>
@@ -124,6 +163,7 @@
           </thead>
           <tbody id="rows"></tbody>
         </table>
+        <dl id="awards" hidden></dl>
         <button class="go" id="again">Play it again</button>
         <button class="plain" id="home">Pick another room</button>
       </section>

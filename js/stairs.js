@@ -150,6 +150,17 @@ function fit(slope, thing, tall, free) {
   let steps = 0;
   while (steps < MOST && across.reduce((sum, w) => sum + good(steps, w), 0) / across.length > 0.55) steps++;
   if (steps < 3) return null;
+  // A blurry couch looks just like a few steps: up the front, along the seat, up the back. But a couch stops
+  // at about a metre, and stairs keep going. So believe it only if the climb carries on past couch height.
+  let higher = 0;
+  const above = Math.ceil(1.1 / s.rise) - 1;
+  for (const k of [above, above + 1])
+    for (const w of across)
+      for (const q of [0.25, 0.5, 0.75]) {
+        const i = at(...spotOn(s, (k + q) * s.run, w));
+        if (i >= 0 && thing[i] && Math.abs(tall[i] - (k + 1) * s.rise) < 0.17) higher++;
+      }
+  if (higher < 17) return null; // of 30
   s.steps = steps;
   const strip = (w) => {
     let sum = 0;

@@ -35,12 +35,23 @@ Rolling, drops and steps follow real gravity and friction. Hitting a rail costs 
 
 ## Play
 
-- **Your own room:** open the site in Chrome on an Android phone that supports AR. Phones with depth sensing map the room best. Others still work, but may miss furniture and can’t see stairs. For stairs, stand on the floor and look slowly over the bottom few steps.
+- **Your own room:** open the site in Chrome on an Android phone that supports AR. Phones with depth sensing map the room best. Others still work, but may miss furniture and can’t see stairs. For stairs, stay on the floor and look slowly from the bottom step to well above your waist. The game checks that they keep climbing, so it doesn't mistake a couch for stairs. A flight of only a few steps won't count.
 - **Practice rooms:** any device. Drag the furniture and the course changes around it.
 
 Pull back and let go to putt. On a keyboard, aim with the arrow keys and putt with Space.
 
 Clear the floor, play with a grown-up nearby, and look up when you walk.
+
+## Party
+
+Two to six people take turns on one phone, in your room or a practice room. Choose **Party** on the start screen, type everyone's names and tap a ball to change its color.
+
+- Pass the phone after each hole or after each putt.
+- Fewest putts wins. Whoever did best on the last hole tees off first, and a tie shares the place.
+- After 8 strokes you pick the ball up, so nobody waits long.
+- The end shows the full scorecard, with prizes such as the longest flight.
+
+Names are never stored. They're gone when the game is closed.
 
 ## Privacy
 
@@ -75,6 +86,7 @@ Every change to `main` runs the tests. The site updates only if they pass. In th
 - `js/ar.js`: depth, light, colour and floor tracking
 - `js/rooms.js`: the practice rooms
 - `js/world.js`: everything drawn in 3D
+- `js/party.js`: turn order, scores and prizes for a party
 - `js/main.js`: the flow of a game
 - `js/vendor/three.js`: three.js 0.186.1, MIT licence
 - `fonts/`: Bowlby One and Karla, both under the SIL Open Font License

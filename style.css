@@ -192,6 +192,236 @@ footer .text {
   padding: 4px 0;
   min-height: 44px;
 }
+/* Party */
+.seg {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  background: var(--deep);
+  border-radius: 14px;
+  padding: 4px;
+}
+.seg button {
+  background: none;
+  color: var(--chalk);
+  border-radius: 10px;
+  padding: 8px 4px;
+}
+.seg button[aria-pressed='true'] {
+  background: var(--chalk);
+  color: var(--cobalt);
+}
+.seg.light {
+  background: #dfe5f7;
+}
+.seg.light button {
+  color: var(--ink);
+}
+.seg.light button[aria-pressed='true'] {
+  background: var(--cobalt);
+  color: var(--chalk);
+}
+#partyLine {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: none;
+  color: var(--chalk);
+  padding: 2px 4px;
+  text-align: left;
+}
+#partyLine span:last-child {
+  margin-left: auto;
+  text-decoration: underline;
+}
+.balls {
+  display: flex;
+  gap: 4px;
+}
+.dot {
+  display: inline-block;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 34% 28%, #ffffffb3, #fff0 46%), var(--c);
+  box-shadow: inset 0 -3px 5px #0003;
+}
+h3 {
+  font-size: 17px;
+  margin: 4px 0 0;
+}
+#people {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+#people li {
+  display: grid;
+  grid-template-columns: 52px 1fr 48px;
+  align-items: center;
+  gap: 6px;
+}
+#people button {
+  background: none;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  color: var(--ink);
+}
+#people .dot {
+  width: 38px;
+  height: 38px;
+}
+#people input {
+  width: 100%;
+  min-height: 50px;
+  font:
+    700 18px Karla,
+    sans-serif;
+  color: var(--ink);
+  background: #fff;
+  border: 2px solid #c3cdea;
+  border-radius: 12px;
+  padding: 6px 14px;
+  -webkit-user-select: text;
+  user-select: text;
+}
+#people input:focus {
+  outline: none;
+  border-color: var(--cobalt);
+}
+#partyProblem {
+  color: #b3240f;
+  font-weight: 700;
+}
+#partyProblem:empty {
+  display: none;
+}
+.sheet .text {
+  color: var(--cobalt);
+}
+#pass {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 8px;
+  padding: 24px;
+  text-align: center;
+  background: #1f3fb8f2;
+  color: var(--chalk);
+}
+#passBall {
+  width: 112px;
+  height: 112px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 34% 28%, #ffffffc9, #fff0 44%), var(--c);
+  box-shadow:
+    inset 0 -14px 24px #0004,
+    0 14px 30px #0d1c5a80;
+  animation: roll-in 0.6s cubic-bezier(0.2, 0.9, 0.3, 1.1);
+}
+@keyframes roll-in {
+  from {
+    transform: translateX(-60vw) rotate(-260deg);
+  }
+}
+#passWord {
+  margin-top: 14px;
+  font-size: 20px;
+}
+#passName {
+  font-size: clamp(38px, 12vw, 56px);
+  overflow-wrap: anywhere;
+}
+#passInfo {
+  color: #dbe3ff;
+}
+#pass .go {
+  width: min(100%, 360px);
+  min-height: 60px;
+  font-size: 20px;
+  margin-top: 14px;
+}
+.board-list {
+  list-style: none;
+  margin: 6px 0;
+  padding: 0;
+  width: min(100%, 520px);
+}
+.board-list li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 46px;
+  font-weight: 700;
+  border-top: 1px solid #1f3fb833;
+}
+#pass .board-list {
+  width: min(100%, 360px);
+}
+#pass .board-list li {
+  border-color: #ffffff33;
+  min-height: 40px;
+}
+.board-list li:first-child {
+  border: 0;
+}
+.board-list .place {
+  width: 1.4em;
+  text-align: center;
+}
+.board-list .who {
+  flex: 1;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.board-list .now {
+  font-weight: 400;
+}
+.board-list .sum {
+  font:
+    400 20px/1 'Bowlby One',
+    Impact,
+    sans-serif;
+  min-width: 1.6em;
+  text-align: right;
+}
+#awards {
+  margin: 0;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 14px;
+}
+#awards dd {
+  margin: 0;
+  font-weight: 700;
+}
+#card.many th,
+#card.many td {
+  width: auto;
+  text-align: center;
+  padding-inline: 2px;
+}
+#card.many td {
+  font:
+    700 17px/1.2 Karla,
+    sans-serif;
+  color: var(--ink);
+}
+#card.many td .under {
+  color: #c9301b;
+}
+#card.many th .dot {
+  width: 26px;
+  height: 26px;
+}
+
 #updateBox {
   display: flex;
   align-items: center;
@@ -268,6 +498,15 @@ footer .text {
 }
 #scan {
   justify-content: space-between;
+}
+/* In AR, the phone draws its clock and battery over the top of the page, and Chrome shows its
+   "exit full screen" notice over the bottom for a few seconds. Neither can be turned off, so stay clear. */
+.ar #scan,
+.ar #play {
+  padding-top: max(44px, calc(env(safe-area-inset-top) + 10px));
+}
+.ar #scan {
+  padding-bottom: 104px;
 }
 .bar {
   display: flex;

@@ -424,19 +424,28 @@ export function showHole(h, R) {
   const pos = [[], [], [], [], [], []],
     uv = [[], [], [], [], [], []];
   // Each surface gets its own piece, with the border between two surfaces rounded off
-  for (const s of new Set(h.surf)) {
-    let edge = Float32Array.from(h.surf, (v) => (v === s ? 1 : -1));
-    if (edge.some((v) => v < 0))
-      for (let n = 0; n < 5; n++) {
-        const o = edge.slice();
-        for (let j = 1; j < h.nz - 1; j++)
-          for (let i = 1; i < h.nx - 1; i++) {
-            const k = j * h.nx + i;
-            o[k] = (edge[k] * 2 + edge[k - 1] + edge[k + 1] + edge[k - h.nx] + edge[k + h.nx]) / 6;
-          }
-        edge = o;
-      }
-    const shape = cutF.map((v, k) => Math.min(v, edge[k] * 0.1));
+  const kinds = [...new Set(h.surf)],
+    soft = kinds.map((s) => {
+      let edge = Float32Array.from(h.surf, (v) => (v === s ? 1 : -1));
+      if (edge.some((v) => v < 0))
+        for (let n = 0; n < 5; n++) {
+          const o = edge.slice();
+          for (let j = 1; j < h.nz - 1; j++)
+            for (let i = 1; i < h.nx - 1; i++) {
+              const k = j * h.nx + i;
+              o[k] = (edge[k] * 2 + edge[k - 1] + edge[k + 1] + edge[k - h.nx] + edge[k + h.nx]) / 6;
+            }
+          edge = o;
+        }
+      return edge;
+    });
+  for (const [n, s] of kinds.entries()) {
+    // each point belongs to whichever surface is strongest there, so three can meet without a gap
+    const shape = cutF.map((v, k) => {
+      let rest = -1;
+      soft.forEach((e, q) => q !== n && (rest = Math.max(rest, e[k])));
+      return Math.min(v, (soft[n][k] - rest) * 0.05);
+    });
     const lay = (f, flat) => {
       for (const t of outline(h, f).tris)
         for (const p of t) {
@@ -1084,6 +1093,27 @@ export function aimArrow(b, dir, power) {
   arrow.position.set(b.x, b.y + 0.03, b.z);
   arrow.rotation.y = Math.atan2(-dir[0], -dir[1]);
   arrow.children.forEach((m, i) => (m.visible = i < Math.max(1, Math.round(power * 10))));
+}
+// In a party, each player has a colored ball. The others wait where they stopped.
+const waiting = Array.from({ length: 5 }, () => {
+  const m = new THREE.Mesh(ballMesh.geometry, ballMesh.material.clone());
+  m.castShadow = true;
+  m.visible = false;
+  root.add(m);
+  return m;
+});
+export function ballColor(c) {
+  ballMesh.material.color.set(c || '#ffffff');
+  ghost.material.color.set(c || '#ffd23f');
+}
+export function otherBalls(list) {
+  waiting.forEach((m, i) => {
+    const q = list[i];
+    m.visible = !!q;
+    if (!q) return;
+    m.position.set(q.x, q.y + LIFT + BALL, q.z);
+    m.material.color.set(q.c);
+  });
 }
 const axis = new THREE.Vector3(),
   spin = new THREE.Quaternion(),

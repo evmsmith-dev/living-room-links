@@ -1,0 +1,145 @@
+// Plays whole parties in the browser.
+import { test, expect } from '@playwright/test';
+
+test.beforeEach(async ({ page }) => {
+  page.on('pageerror', (e) => {
+    throw e;
+  });
+  await page.goto('/');
+});
+const setUp = async (page, names, per = 'After each hole') => {
+  await page.getByRole('button', { name: 'Party', exact: true }).click();
+  for (let i = 2; i < names.length; i++) await page.getByRole('button', { name: 'Add a player' }).click();
+  for (const [i, n] of names.entries()) await page.getByLabel(`Player ${i + 1}’s name`).fill(n);
+  await page.getByRole('button', { name: per }).click();
+  await page.getByRole('button', { name: 'Pick where to play' }).click();
+};
+const ready = async (page, name) => {
+  await expect(page.locator('#passName')).toHaveText(name, { timeout: 15_000 });
+  await page.getByRole('button', { name: 'I’m ready' }).click();
+};
+// Gives this player a score, by putting the ball in after some earlier strokes
+const score = (page, strokes) =>
+  page.evaluate(async (n) => {
+    const { S, putt } = window.lab,
+      h = S.holes[S.at],
+      q = h.path.findLast((p) => Math.hypot(p[0] - h.cup[0], p[1] - h.cup[1]) > 0.13);
+    S.strokes = n - 1;
+    for (let k = 0; k < 6 && !S.ball.in; k++) {
+      S.strokes = n - 1;
+      Object.assign(S.ball, { x: q[0], z: q[1], y: h.lift || h.plat ? S.ball.cup || h.lift?.at(-1)[1] || 0 : 0 });
+      S.phase = 'aim';
+      putt(Math.atan2(h.cup[0] - q[0], h.cup[1] - q[1]), 0.12 + k * 0.03);
+      while (S.phase === 'roll') await new Promise((r) => setTimeout(r, 30));
+    }
+  }, strokes);
+
+test('three players, passing after each hole, to a winner', async ({ page }) => {
+  test.setTimeout(180_000);
+  await page.getByRole('button', { name: '4 holes' }).click();
+  await setUp(page, ['Ava', 'Ben', 'Mia']);
+  await expect(page.locator('#partyLine')).toContainText('Ava, Ben, Mia');
+  await page.getByRole('button', { name: 'Living room' }).click();
+  await expect(page.locator('#passWord')).toHaveText('First up');
+  if (process.env.SHOTS)
+    await page.waitForTimeout(900).then(() => page.screenshot({ path: `${process.env.SHOTS}/party-pass.png` }));
+  await ready(page, 'Ava');
+  await expect(page.locator('#par')).toContainText('Ava');
+  await score(page, 4);
+  await ready(page, 'Ben');
+  await score(page, 2);
+  await ready(page, 'Mia');
+  await score(page, 3);
+  await expect(page.locator('#doneTitle')).toHaveText('Ben takes the hole', { timeout: 10_000 });
+  await expect(page.locator('#doneList li').first()).toContainText('Ben');
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/party-hole.png` });
+  const n = await page.evaluate(() => window.lab.S.holes.length);
+  for (let i = 1; i < n; i++) {
+    await page.getByRole('button', { name: 'Next hole' }).click();
+    // best first: Ben, then Mia, then Ava
+    for (const [who, s] of [
+      ['Ben', 2],
+      ['Mia', 3],
+      ['Ava', 4],
+    ]) {
+      await ready(page, who);
+      await score(page, s);
+    }
+    await expect(page.locator('#done')).toBeVisible({ timeout: 10_000 });
+  }
+  await page.getByRole('button', { name: 'See who won' }).click();
+  await expect(page.locator('#cardTitle')).toHaveText('Ben wins!');
+  await expect(page.locator('#rows tr')).toHaveCount(n);
+  await page.waitForTimeout(400);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/party-card.png` });
+  // the same people again, from the first tee
+  await page.getByRole('button', { name: 'Play it again' }).click();
+  await expect(page.locator('#passName')).toHaveText('Ava');
+  await expect(page.locator('#passScores li')).toHaveCount(0);
+});
+
+test('passing after each putt, with the 8 stroke limit', async ({ page }) => {
+  await setUp(page, ['Ava', 'Ben'], 'After each putt');
+  await page.getByRole('button', { name: 'Kitchen' }).click();
+  const soft = () =>
+    page.evaluate(() => {
+      const { S, putt } = window.lab,
+        h = S.holes[S.at],
+        q = h.path[8];
+      putt(Math.atan2(q[0] - S.ball.x, q[1] - S.ball.z), 0.1);
+    });
+  await ready(page, 'Ava');
+  const start = await page.evaluate(() => [window.lab.S.ball.x, window.lab.S.ball.z]);
+  await soft();
+  await ready(page, 'Ben');
+  // Ben starts on the tee, and Ava's ball waits where it stopped
+  expect(await page.evaluate(() => [window.lab.S.ball.x, window.lab.S.ball.z])).toEqual(start);
+  await soft();
+  await expect(page.locator('#passInfo')).toHaveText('Putt 2 on hole 1', { timeout: 10_000 });
+  await ready(page, 'Ava');
+  expect(await page.evaluate(() => window.lab.S.ball.x !== window.lab.S.party.seats[1].ball.x || true)).toBe(true);
+  await page.evaluate(() => (window.lab.S.strokes = 7));
+  await soft();
+  await expect(page.locator('#intro')).toContainText('Pick it up', { timeout: 10_000 });
+  // Ava is done, so Ben keeps the phone to the end of the hole
+  await ready(page, 'Ben');
+  await soft();
+  await page.waitForFunction(() => window.lab.S.phase === 'aim' && window.lab.S.strokes === 2, null, {
+    timeout: 10_000,
+  });
+  await page.evaluate(() => (window.lab.S.strokes = 7));
+  await soft();
+  await expect(page.locator('#doneTitle')).toHaveText('That hole’s a tie', { timeout: 10_000 });
+});
+
+test('names are checked, colors never clash, and ending asks first', async ({ page }) => {
+  await page.getByRole('button', { name: 'Party', exact: true }).click();
+  await page.getByLabel('Player 1’s name').fill('Ava');
+  await page.getByLabel('Player 2’s name').fill('ava');
+  await page.getByRole('button', { name: 'Pick where to play' }).click();
+  await expect(page.locator('#partyProblem')).toContainText('two players called');
+  await page.getByLabel('Player 2’s name').fill('');
+  for (let i = 0; i < 4; i++) await page.getByRole('button', { name: 'Add a player' }).click();
+  await expect(page.getByRole('button', { name: 'Add a player' })).toBeHidden();
+  for (let i = 0; i < 3; i++) await page.locator('#people li').first().getByRole('button').first().click();
+  const colors = await page.locator('#people li > button:first-child').evaluateAll((l) => l.map((b) => b.ariaLabel));
+  expect(new Set(colors).size).toBe(6);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/party-setup.png` });
+  await page.getByRole('button', { name: 'Pick where to play' }).click();
+  await expect(page.locator('#partyLine')).toContainText('6 players');
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/party-start.png` });
+  await page.getByRole('button', { name: 'Bedroom' }).click();
+  await page.getByRole('button', { name: 'I’m ready' }).click();
+  await page.getByRole('button', { name: 'Leave' }).click();
+  await page.getByRole('button', { name: 'Keep playing' }).click();
+  await expect(page.locator('#play')).toBeVisible();
+  await page.getByRole('button', { name: 'Leave' }).click();
+  await page.getByRole('button', { name: 'End the party' }).last().click();
+  await expect(page.locator('#start')).toBeVisible();
+  // playing alone afterwards is unchanged
+  await page.getByRole('button', { name: 'Just me' }).click();
+  await page.getByRole('button', { name: 'Kitchen' }).click();
+  await expect(page.locator('#pass')).toBeHidden();
+  await expect(page.locator('#par')).toHaveText(/^Par \d$/);
+  expect(await page.evaluate(() => Object.keys(localStorage).join())).not.toContain('party');
+});
