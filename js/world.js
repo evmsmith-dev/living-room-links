@@ -1189,25 +1189,9 @@ export function clearView(target, on) {
     for (const m of g.children) {
       const q = m.material;
       q.opacity += (k - q.opacity) * 0.2;
-      q.transparent = q.opacity < 0.98;
-      q.depthWrite = !q.transparent;
-    }
-  }
-}
-
-// In a practice room, furniture between the camera and the ball turns see-through
-const look = new THREE.Raycaster(),
-  aim = new THREE.Vector3();
-export function clearView(target, on) {
-  aim.subVectors(target, camera.position);
-  look.set(camera.position, aim.clone().normalize());
-  look.far = aim.length() - 0.06;
-  for (const g of pieces) {
-    const k = on && look.intersectObject(g, true).length ? 0.22 : 1;
-    for (const m of g.children) {
-      const q = m.material;
-      q.opacity += (k - q.opacity) * 0.2;
-      q.transparent = q.opacity < 0.98;
+      const clear = q.opacity < 0.98;
+      if (clear !== q.transparent) q.needsUpdate = true;
+      q.transparent = clear;
       q.depthWrite = !q.transparent;
     }
   }

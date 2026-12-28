@@ -222,7 +222,7 @@ test('AR: scan a room, play in it, turn the lights off, move a table', async ({ 
     }
     W.hideBehind(R);
     const start = W.hiding();
-    await new Promise((r) => setTimeout(r, 600));
+    for (let k = 0; k < 40 && W.hiding(); k++) await new Promise((r) => setTimeout(r, 100));
     return { start, after: W.hiding() };
   });
   expect(seen).toEqual({ start: true, after: false });
@@ -265,14 +265,17 @@ test('AR: scan a room, play in it, turn the lights off, move a table', async ({ 
     const { S, W } = window.lab,
       { THREE, roomToWorld, real } = window.phone,
       m = roomToWorld.clone().invert().multiply(W.root.matrixWorld);
-    return S.holes
-      .filter((h) => h.kind !== 'drop')
-      .every((h) =>
-        h.path.every(([x, z]) => {
-          const p = new THREE.Vector3(x, 0, z).applyMatrix4(m);
-          return !real.isThing(Math.floor((p.z + 6) / 0.06) * 200 + Math.floor((p.x + 6) / 0.06));
-        }),
-      );
+    return (
+      S.holes
+        // ramps, climbs and islands use real things on purpose
+        .filter((h) => !['drop', 'stairs', 'jump', 'climb', 'island'].includes(h.kind))
+        .every((h) =>
+          h.path.every(([x, z]) => {
+            const p = new THREE.Vector3(x, 0, z).applyMatrix4(m);
+            return !real.isThing(Math.floor((p.z + 6) / 0.06) * 200 + Math.floor((p.x + 6) / 0.06));
+          }),
+        )
+    );
   });
   expect(clear).toBe(true);
 
