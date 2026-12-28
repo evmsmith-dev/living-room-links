@@ -65,10 +65,12 @@ export async function startAR(overlay, onEnd) {
   });
 
   // The floor is set during the next camera frame, because anchors can only be made then
-  let asked = false;
+  let asked = false,
+    levels = new Map(); // how much of what we see lies at each height
   eyes.setFloor = () => (asked = !!eyes.hit);
   const placeFloor = () => {
     asked = false;
+    levels = new Map();
     const look = new THREE.Vector3();
     renderer.xr.getCamera().getWorldDirection(look);
     root.position.setFromMatrixPosition(eyes.hit.matrix);
@@ -153,6 +155,8 @@ export async function startAR(overlay, onEnd) {
           .applyMatrix4(world)
           .applyMatrix4(toRoom);
         if (Math.abs(p.y) < 0.12) near.push(p.y);
+        const level = Math.max(-40, Math.min(2, Math.round(p.y / 0.05)));
+        levels.set(level, (levels.get(level) || 0) + 1);
         let rgb = null;
         if (fresh) {
           const k = (Math.floor((1 - v) * H) * W + Math.floor(u * W)) * 4;
@@ -160,6 +164,19 @@ export async function startAR(overlay, onEnd) {
         }
         map.add(p.x, p.y, p.z, rgb, d * 0.012);
       }
+    // Set on a step, a rug or a table by mistake? If there is much more floor lower down, use that and start again.
+    if (ticks % 40 === 0) {
+      const about = (n) => (levels.get(n - 1) || 0) + (levels.get(n) || 0) + (levels.get(n + 1) || 0);
+      let low = 0;
+      for (const n of levels.keys()) if (n < -1 && about(n) > about(low)) low = n;
+      if (low < 0 && about(low) > 1500 && about(low) > about(0) * 1.6) {
+        if (rootStart) rootStart.elements[13] += low * 0.05;
+        root.position.y += low * 0.05;
+        levels = new Map();
+        map.clear();
+        return;
+      }
+    }
     // Nudge the floor to where most of the measurements say it is
     if (near.length > 120) {
       near.sort((a, b) => a - b);

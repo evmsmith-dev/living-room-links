@@ -51,6 +51,10 @@ const beanbag = (c) => [
   [0, -0.1, 0.54, 0.48, 0.28, 0.52, c],
 ];
 
+// Each step is a box down to the floor, climbing toward the back
+const stairs = (w, count, rise, run, c, d) =>
+  Array.from({ length: count }, (_, k) => [0, -(k + 0.5) * run, w, run, 0, (k + 1) * rise, k % 2 ? c : d]);
+
 export const ROOMS = [
   {
     name: 'Living room',
@@ -96,6 +100,20 @@ export const ROOMS = [
       [0.3, 1.7, 0.2, beanbag('#e6862a')],
       [-1.9, 1.75, 0, cabinet(0.75, 0.5, 0.38, '#d9a25f', '#b97f42')],
       [2, 1.75, 0, plant()],
+    ],
+  },
+  {
+    name: 'Hallway',
+    size: [4.6, 5],
+    floor: '#c9c3b8',
+    wall: '#f3e3c3',
+    rugs: [[1.1, 1.2, 1, 1.7, '#2f62c0']],
+    things: [
+      [-1.1, 0.2, 0, stairs(0.95, 9, 0.18, 0.28, '#b98350', '#a87443')],
+      [0.6, -2.2, 0, cabinet(1.2, 0.36, 0.85, '#3b8f58', '#efe9dd')],
+      [2, -0.6, 0, plant()],
+      [-1.95, 2.1, 0, cabinet(0.5, 0.45, 0.45, '#c23b57', '#d8566f')],
+      [0.2, 0.3, 0.3, chair('#d8392b')],
     ],
   },
 ];

@@ -3,6 +3,7 @@ import { RoomMap } from './room-map.js';
 import { designCourse, field } from './course.js';
 import { ROOMS, copyRoom, mapRoom } from './rooms.js';
 import { newBall, putt, roll, wake } from './physics.js';
+import { findStairs } from './stairs.js';
 import * as W from './world.js';
 import { canAR, startAR } from './ar.js';
 import * as sound from './sound.js';
@@ -12,6 +13,7 @@ const $ = (id) => document.getElementById(id),
   { THREE } = W,
   map = new RoomMap();
 const S = {
+  count: 6,
   phase: 'menu',
   eyes: null,
   room: null,
@@ -41,7 +43,7 @@ function tip(text, ms = 0) {
 
 // ---- Building a course ----
 function design() {
-  const { holes, R } = designCourse(map, S.seed);
+  const { holes, R } = designCourse(map, S.seed, S.count);
   if (holes.length) Object.assign(S, { holes, R });
   return holes.length;
 }
@@ -52,6 +54,7 @@ function startHole(i) {
   S.aim = null;
   S.keys.on = false;
   S.ball = newBall(h);
+  cam.el = h.stairs ? 1.25 : 0.85; // look over the step behind the ball
   W.aimArrow(S.ball, null);
   W.showHole(h, S.R);
   faceCup();
@@ -65,11 +68,12 @@ function startHole(i) {
   $('skip').hidden = true;
   score();
   tip(
-    h.why +
+    (S.at === 0 && S.holes.length < S.count ? `There’s room for ${S.holes.length} different holes here. ` : '') +
+      h.why +
       ' ' +
-      WORLD[h.theme](h.tint) +
-      (h.rug !== null && h.kind !== 'rug' ? ' A rug changes the ground part of the way.' : ''),
+      (PART[h.feature] || WORLD[h.theme](h.tint)),
   );
+
   teach();
 }
 // The first hole starts with how to putt
@@ -83,6 +87,13 @@ function teach() {
       );
   }, 5500);
 }
+const PART = {
+  fan: 'A fan blows across the middle, so aim into the breeze.',
+  boost: 'Yellow arrows speed the ball up.',
+  spinner: 'Time your putt past the spinning arm.',
+  twins: 'The two gates take turns opening.',
+  chicane: 'Two walls block the straight line.',
+};
 const WORLD = [
   (c) => `${c ? 'Something brown nearby' : 'This one'} made sand, so putt harder.`,
   (c) => `${c ? 'Something red nearby' : 'This one'} made lava, so the ball runs fast.`,
@@ -164,6 +175,7 @@ $('ar').onclick = async () => {
     $('ar').disabled = false;
   }
   map.clear();
+  S.stairs = false;
   S.scores = [];
   S.seed = 1 + ((Math.random() * 1000) | 0);
   W.clearHole();
@@ -217,6 +229,20 @@ function scanning(t) {
   if (t - lastTick < 0.3) return;
   lastTick = t;
   W.showScan(map);
+  // Say so as soon as a staircase is recognised, so the player knows it worked
+  if (!S.stairs && t - (S.lookedAt || 0) > 3) {
+    S.lookedAt = t;
+    const n = map.floor.length,
+      thing = new Uint8Array(n),
+      free = new Uint8Array(n);
+    for (let i = 0; i < n; i++) {
+      thing[i] = map.isThing(i) ? 1 : 0;
+      free[i] = map.isFloor(i) ? 1 : 0;
+    }
+    const got = !!findStairs(thing, map.tall, free);
+    if (got && !S.stairs) sound.blip(12);
+    S.stairs = got;
+  }
   const k = Math.min(1, map.clearArea() / NEED);
   meter(k);
   $('scanGo').disabled = k < 1;
@@ -224,7 +250,11 @@ function scanning(t) {
   $('scanTip').textContent =
     k < 1
       ? 'Look slowly over the floor and along the furniture. Green dots are clear floor. Yellow dots are things to play around.'
-      : 'That’s enough for a course. Keep looking around for more holes, or build it now.';
+      : S.stairs
+        ? 'Found your stairs! They’ll be one of your holes. Keep looking around, or build it now.'
+        : S.eyes.depth
+          ? 'That’s enough for a course. Got stairs? Stand on the floor and look slowly over the bottom few steps.'
+          : 'That’s enough for a course. Keep looking around for more holes, or build it now.';
 }
 
 // ---- Aiming: pull back and let go ----
@@ -358,6 +388,26 @@ addEventListener('keydown', (e) => {
 });
 
 // ---- Buttons ----
+const choose = (n) => {
+  S.count = n;
+  for (const b of $('count').children) b.ariaPressed = +b.dataset.n === n;
+};
+try {
+  const n = +localStorage.getItem('links-holes');
+  if ([4, 6, 9].includes(n)) choose(n);
+} catch {
+  // private browsing: just start at six
+}
+$('count').onclick = (e) => {
+  const n = +e.target.dataset.n;
+  if (!n) return;
+  choose(n);
+  try {
+    localStorage.setItem('links-holes', n);
+  } catch {
+    // not remembered, but still chosen
+  }
+};
 ROOMS.forEach((r, i) => {
   const b = document.createElement('button');
   b.className = 'plain';

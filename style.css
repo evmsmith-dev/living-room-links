@@ -148,9 +148,24 @@ h1 {
   font-size: 15px;
   color: #dbe3ff;
 }
-#rooms {
+#count {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
+  background: var(--deep);
+  border-radius: 6px;
+}
+#count button {
+  background: none;
+  color: var(--chalk);
+  padding: 8px 4px;
+}
+#count button[aria-pressed='true'] {
+  background: var(--ball);
+  color: var(--ink);
+}
+#rooms {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
 #rooms button {

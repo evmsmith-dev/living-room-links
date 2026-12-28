@@ -2,7 +2,8 @@
 import * as THREE from './vendor/three.js';
 import { N, CELL, centre, at, sample } from './room-map.js';
 import { field, FINE, CUP, BALL } from './course.js';
-import { ground, bump, slope, swing, doorShut, sliderAt } from './physics.js';
+import { onStairs, spotOn } from './stairs.js';
+import { ground, bump, slope, swing, doorShut, sliderAt, armAt } from './physics.js';
 
 const { RoundedBoxGeometry, mergeGeometries } = THREE;
 export const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
@@ -430,13 +431,55 @@ export function showHole(h, R) {
         edge = o;
       }
     const shape = cutF.map((v, k) => Math.min(v, edge[k] * 0.1));
-    for (const t of outline(h, shape).tris)
-      for (const p of t) {
-        pos[s].push(p.x, ground(h, p.x, p.z) + LIFT, p.z);
-        const along = field(h, h.s, p.x, p.z);
-        uv[s].push((s === 2 ? p.x + p.z : p.x) / 0.55, (s === 2 || s === 3 ? along : p.z) / 0.55);
-      }
+    const lay = (f, flat) => {
+      for (const t of outline(h, f).tris)
+        for (const p of t) {
+          pos[s].push(p.x, (flat ?? 0) + (flat === undefined ? ground(h, p.x, p.z) : bump(h, p.x, p.z)) + LIFT, p.z);
+          const along = field(h, h.s, p.x, p.z);
+          uv[s].push((s === 2 ? p.x + p.z : p.x) / 0.55, (s === 2 || s === 3 ? along : p.z) / 0.55);
+        }
+    };
+    if (!h.stairs) {
+      lay(shape);
+      continue;
+    }
+    // Stairs: one flat piece for each step, cut exactly at the edges
+    const { run: deep, rise, steps } = h.stairs;
+    for (let k = 0; k <= steps; k++) {
+      const part = shape.map((v, q) => {
+        const [t] = onStairs(h.stairs, h.x0 + (q % h.nx) * FINE, h.z0 + Math.floor(q / h.nx) * FINE);
+        return Math.min(v, k ? t - (k - 1) * deep : 9, k < steps ? k * deep - t : 9);
+      });
+      lay(part, k * rise);
+    }
   }
+  // and an upright piece on the front of each step
+  if (h.stairs)
+    for (let k = 0; k < h.stairs.steps; k++) {
+      const t = k * h.stairs.run - 0.003;
+      for (let w = -0.5; w < 0.5; w += 0.02) {
+        const a = spotOn(h.stairs, t, w),
+          b = spotOn(h.stairs, t, w + 0.02),
+          m = spotOn(h.stairs, t, w + 0.01);
+        if (field(h, h.d, ...m) <= 0) continue;
+        const s = h.theme,
+          lo = k * h.stairs.rise + LIFT,
+          hi = lo + h.stairs.rise,
+          q = (p, y, u) => {
+            pos[s].push(p[0], y, p[1]);
+            uv[s].push(u / 0.55, y / 0.55);
+          };
+        for (const [p, y, u] of [
+          [a, lo, w],
+          [b, lo, w + 0.02],
+          [b, hi, w + 0.02],
+          [a, lo, w],
+          [b, hi, w + 0.02],
+          [a, hi, w],
+        ])
+          q(p, y, u);
+      }
+    }
   pos.forEach((p, s) => {
     if (!p.length) return;
     const g = new THREE.BufferGeometry();
@@ -496,7 +539,11 @@ export function showHole(h, R) {
           const i = at(mx - ax * e, mz - az * e);
           if (i >= 0 && R.thing[i]) y = Math.max(y, R.tall[i]);
         }
-        if (y > 0.1 && !(h.plat && field(h, h.plat, mx, mz) > -0.12)) {
+        if (
+          y > 0.1 &&
+          !(h.stairs && onStairs(h.stairs, mx, mz)[0] > -0.1) &&
+          !(h.plat && field(h, h.plat, mx, mz) > -0.12)
+        ) {
           // find the face of the furniture
           let e = 0.02;
           while (e < 0.12 && sample(R.clear, mx - ax * e, mz - az * e) > 0.005) e += 0.01;
@@ -610,6 +657,117 @@ export function showHole(h, R) {
         list.push(
           part(ball, '#fff', s * 0.02, 0.055, r * 0.55, 0, 0, 0, 0.013),
           part(ball, '#141d3d', s * 0.02, 0.058, r * 0.55 + 0.009, 0, 0, 0, 0.007),
+        );
+    } else if (o.type === 'spinner') {
+      const [ax, az, bx, bz] = armAt(o, 0),
+        len = Math.hypot(bx - ax, bz - az);
+      g.position.set(o.p[0], ground(h, ...o.p) + LIFT, o.p[1]);
+      list.push(
+        part(round, '#1f3fb8', 0, 0.03, 0, 0, 0, 0, 0.035, 0.06, 0.035),
+        part(ball, '#ffd23f', 0, 0.07, 0, 0, 0, 0, 0.022),
+      );
+      for (let i = 0; i < 6; i++)
+        list.push(
+          part(
+            box,
+            i % 2 ? '#fdfdf8' : '#e8402a',
+            ((i + 0.5) / 6 - 0.5) * len,
+            0.034,
+            0,
+            0,
+            0,
+            0,
+            len / 6,
+            0.036,
+            0.034,
+          ),
+        );
+    } else if (o.type === 'boost') {
+      g.position.set(o.p[0], ground(h, ...o.p) + LIFT + 0.002, o.p[1]);
+      g.rotation.y = Math.atan2(o.dir[0], o.dir[1]);
+      list.push(part(box, '#141d3d', 0, 0.001, 0, 0, 0, 0, 0.26, 0.003, 0.24));
+      for (let i = 0; i < 3; i++)
+        for (const s of [-1, 1])
+          list.push(part(box, '#ffd23f', s * 0.032, 0.004, (i - 1) * 0.07, 0, s * 0.75, 0, 0.1, 0.004, 0.022));
+    } else if (o.type === 'fan') {
+      // stands just outside the rail, blowing across
+      const n = [-o.dir[1], o.dir[0]],
+        reach = ((o.from < 0 ? o.sides[0] : o.sides[1]) + 0.07) * o.from,
+        x = o.p[0] + n[0] * reach,
+        z = o.p[1] + n[1] * reach;
+      g.position.set(x, 0, z);
+      g.rotation.y = Math.atan2(-n[0] * o.from, -n[1] * o.from);
+      list.push(
+        part(round, '#fdfdf8', 0, 0.01, 0, 0, 0, 0, 0.06, 0.02, 0.06),
+        part(stick, '#fdfdf8', 0, 0.09, 0, 0, 0, 0, 0.01, 0.16, 0.01),
+        part(new THREE.TorusGeometry(0.085, 0.007, 6, 28), '#1f3fb8', 0, 0.2, 0.02),
+      );
+      const spin = merged(
+        [0, 1, 2].map((i) =>
+          part(
+            box,
+            '#e8402a',
+            Math.cos(i * 2.094) * 0.04,
+            Math.sin(i * 2.094) * 0.04,
+            0,
+            0.4,
+            0,
+            i * 2.094,
+            0.07,
+            0.035,
+            0.005,
+          ),
+        ),
+        solid,
+      );
+      spin.position.set(0, 0.2, 0.02);
+      g.add(spin);
+      g.userData.blow = spin;
+      // streaks of wind
+      const puffs = merged(
+        [0, 1, 2, 3, 4].map((i) =>
+          part(
+            box,
+            '#ffffff',
+            0.1 * (i - 2),
+            0.07 + ((i * 2) % 3) * 0.035,
+            0.12 + ((i * 3) % 5) * 0.06,
+            0,
+            0,
+            0,
+            0.004,
+            0.004,
+            0.1,
+          ),
+        ),
+        glow,
+        false,
+      );
+      g.add(puffs);
+      g.userData.puffs = puffs;
+    } else if (o.type === 'wall') {
+      const n = [-o.dir[1], o.dir[0]],
+        far = (o.from < 0 ? o.sides[0] : o.sides[1]) * o.from,
+        near = -0.03 * o.from,
+        mid = (far + near) / 2;
+      g.position.set(o.p[0] + n[0] * mid, ground(h, ...o.p) + LIFT, o.p[1] + n[1] * mid);
+      g.rotation.y = Math.atan2(-n[1], n[0]);
+      const len = Math.abs(far - near);
+      for (let i = 0; i < 4; i++)
+        list.push(
+          part(
+            box,
+            i % 2 ? '#fdfdf8' : '#1f3fb8',
+            ((i + 0.5) / 4 - 0.5) * len,
+            0.045,
+            0,
+            0,
+            0,
+            0,
+            len / 4,
+            0.09,
+            0.044,
+          ),
         );
     } else {
       const [l, r] = o.sides;
@@ -958,6 +1116,11 @@ export function hideBehind(R) {
   for (let i = 0; i < N * N && n < 9000; i++) {
     if (!R.thing[i] || R.tall[i] < 0.12) continue;
     const [x, z] = centre(i);
+    if (R.stairs) {
+      // The course lies right on the steps, so they mustn't hide it
+      const [t, side] = onStairs(R.stairs, x, z);
+      if (t > -0.12 && t < R.stairs.steps * R.stairs.run + 0.06 && Math.abs(side) < R.stairs.half + 0.08) continue;
+    }
     blocks.setMatrixAt(n++, M.makeScale(1, R.tall[i] - 0.04, 1).setPosition(x, 0, z));
   }
   blocks.count = n;
@@ -1011,6 +1174,11 @@ export function updateWorld(dt, t, b) {
       const v = Math.cos(swing(o, t) * Math.PI * 2) > 0 ? 1 : -1;
       const want = Math.atan2(-o.dir[1] * v, o.dir[0] * v);
       g.rotation.y += Math.atan2(Math.sin(want - g.rotation.y), Math.cos(want - g.rotation.y)) * Math.min(1, dt * 8);
+    }
+    if (o.type === 'spinner') g.rotation.y = -swing(o, t) * Math.PI * 2;
+    if (g.userData.blow) {
+      g.userData.blow.rotation.z = t * 14;
+      g.userData.puffs.position.z = calm ? 0 : (t * 0.5) % 0.25;
     }
     if (g.userData.fan) g.userData.fan.rotation.z = swing(o, t) * Math.PI * 2;
     if (g.userData.door)

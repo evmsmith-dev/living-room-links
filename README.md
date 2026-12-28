@@ -1,6 +1,6 @@
 # Living Room Links
 
-Augmented reality mini golf that turns any room into a course. It maps your floor and furniture, then designs up to six holes to fit.
+Augmented reality mini golf that turns any room into a course. It maps your floor and furniture, then designs 4, 6 or 9 holes to fit. Every hole has a different feature.
 
 ## How the room shapes the course
 
@@ -10,17 +10,27 @@ Augmented reality mini golf that turns any room into a course. It maps your floo
 | A gap between two things | A gate in the gap |
 | Something to go around | A course that bends around it |
 | A coffee table or other low top | A tee on top, with a drop to the floor |
+| A staircase | A tee a few steps up, so the ball tumbles down to the floor |
 | A rug | A different surface where the rug is |
 | The side of a sofa or wall | A run beside it, guarded by a robot vacuum |
+| Something tall | A cup at its foot, with a fan blowing across the course |
+| The most boxed-in corner | A tucked-away cup guarded by a spinning arm |
+| The longest walk | A long hole with speed arrows |
 | Turning the lights off | Everything glows, and fireflies show the way to the cup |
 
 Colours nearby pick the surface. Brown makes slow sand, red makes fast lava, blue makes a river that flows to the cup, green makes a bumpy meadow, dark makes space where the cup pulls the ball in, and pale makes slippery ice.
 
 Moved something? Tap **Scan again** and the holes you have left are redesigned.
 
+Longer courses in simple rooms add extra holes, such as a zigzag or a double gate. A very small room may have fewer different holes than you asked for.
+
+## How the ball behaves
+
+Rolling, drops and steps follow real gravity and friction. Hitting a rail costs the ball about half its speed, and real furniture takes a little more. A fast or glancing putt runs over the cup. Mushrooms and lava rails are bouncier than real life on purpose.
+
 ## Play
 
-- **Your own room:** open the site in Chrome on an Android phone that supports AR. Phones with depth sensing map the room best. Others still work, but may miss furniture.
+- **Your own room:** open the site in Chrome on an Android phone that supports AR. Phones with depth sensing map the room best. Others still work, but may miss furniture and can’t see stairs. For stairs, stand on the floor and look slowly over the bottom few steps.
 - **Practice rooms:** any device. Drag the furniture and the course changes around it.
 
 Pull back and let go to putt. On a keyboard, aim with the arrow keys and putt with Space.
@@ -48,6 +58,7 @@ Every change to `main` runs the tests. The site updates only if they pass. In th
 
 - `js/room-map.js`: the map of floor, furniture, heights and colours
 - `js/course.js`: designs the holes from that map
+- `js/stairs.js`: recognises a staircase
 - `js/physics.js`: how the ball rolls, bounces and drops
 - `js/ar.js`: depth, light, colour and floor tracking
 - `js/rooms.js`: the practice rooms

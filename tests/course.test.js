@@ -6,16 +6,20 @@ import { designCourse, field, seeded, BALL } from '../js/course.js';
 import { ROOMS, copyRoom, mapRoom } from '../js/rooms.js';
 import { newBall, putt, roll } from '../js/physics.js';
 
-const course = (room, seed = 1) => {
+const course = (room, seed = 1, count = 6) => {
   const m = new RoomMap();
   mapRoom(m, room);
-  return designCourse(m, seed);
+  return designCourse(m, seed, count);
 };
-function play(h, limit = 14) {
+// A simple robot: it plays the putt that gets it furthest along, or a sideways one when it's stuck
+function play(h, limit = 20) {
+  const luck = seeded(4);
   let b = newBall(h),
-    t = 0;
+    t = 0,
+    was = 99;
   for (let n = 1; n <= limit; n++) {
     let best = null;
+    const all = [];
     for (let a = 0; a < 48; a++)
       for (const p of [0.12, 0.22, 0.35, 0.55, 0.8]) {
         const c = { ...b };
@@ -27,10 +31,17 @@ function play(h, limit = 14) {
         }
         const score = c.in ? -1 : h.total - field(h, h.s, c.x, c.z) + Math.hypot(c.x - h.cup[0], c.z - h.cup[1]) * 0.3;
         assert.ok(c.in || field(h, h.d, c.x, c.z) > 0, 'the ball never rests off the course');
-        if (!best || score < best.score) best = { score, c, u };
+        const shot = { score, c, u };
+        all.push(shot);
+        if (!best || score < best.score) best = shot;
       }
+    if (!best.c.in && best.score > was - 0.05) {
+      const near = all.filter((q) => q.score < was + 0.5);
+      best = near[Math.floor(luck() * near.length)] || best;
+    }
+    was = best.score;
     b = best.c;
-    t = best.u + 1;
+    t = best.u + 0.4 + luck() * 2;
     if (b.in) return n;
   }
   return null;
@@ -53,13 +64,104 @@ for (const room of ROOMS)
     for (const h of holes) {
       for (const [x, z] of h.path) {
         assert.ok(field(h, h.d, x, z) > BALL, `${h.name} is wide enough to roll along`);
-        if (h.kind !== 'drop') assert.ok(sample(R.clear, x, z) > 0, `${h.name} stays off the furniture`);
+        if (!['drop', 'stairs'].includes(h.kind))
+          assert.ok(sample(R.clear, x, z) > 0, `${h.name} stays off the furniture`);
       }
       const n = play(h);
       console.log(`  ${room.name} ${h.number} ${h.name} [${h.themeName}] par ${h.par}, robot took ${n}. ${h.why}`);
       assert.ok(n, `${h.name} can be finished`);
     }
   });
+test('4, 6 or 9 holes, and no feature twice', () => {
+  for (const room of ROOMS)
+    for (const n of [4, 6, 9]) {
+      const { holes } = course(copyRoom(room), 2, n);
+      assert.equal(holes.length, n, `${room.name} has ${holes.length} of ${n}`);
+      assert.equal(new Set(holes.map((h) => h.feature)).size, n, holes.map((h) => h.feature).join());
+      assert.equal(new Set(holes.map((h) => h.name)).size, n);
+      if (n === 9) {
+        console.log(`  ${room.name}: ${holes.map((h) => h.name).join(', ')}`);
+        for (const h of holes) assert.ok(play(h), `${room.name} ${h.name} can be finished`);
+      }
+    }
+});
+test('bounces lose speed, and fast or glancing putts miss the cup', () => {
+  const { holes } = course(copyRoom(ROOMS[0]), 1, 9);
+  // Random putts should not often go in, and walls must not funnel the ball
+  let all = 0,
+    aces = 0;
+  const r = seeded(5);
+  for (const h of holes) {
+    const q = h.path[16],
+      a0 = Math.atan2(q[1] - h.tee[1], q[0] - h.tee[0]);
+    for (let k = 0; k < 300; k++) {
+      const b = newBall(h),
+        a = a0 + (r() - 0.5) * 1.4;
+      let t = r() * 20;
+      putt(b, Math.cos(a), Math.sin(a), 0.2 + r() * 0.8);
+      while (b.moving) roll(h, b, 1 / 60, (t += 1 / 60));
+      all++;
+      if (b.in) aces++;
+    }
+  }
+  console.log(`  ${((aces / all) * 100).toFixed(1)}% of random putts go in`);
+  assert.ok(aces / all < 0.03);
+});
+test('stairs become a hole, however they are measured', () => {
+  const r = seeded(3);
+  const noise = () => r() + r() + r() - 1.5;
+  let found = 0;
+  const tries = 24;
+  for (let k = 0; k < tries; k++) {
+    const rise = 0.16 + r() * 0.045,
+      run = 0.25 + r() * 0.06,
+      a = r() * 6.3,
+      up = [Math.cos(a), Math.sin(a)],
+      half = 0.36 + r() * 0.12,
+      blur = 0.05 + r() * 0.05;
+    const m = new RoomMap(),
+      height = (t) => (t <= 0 ? 0 : Math.min(9, Math.floor(t / run) + 1) * rise);
+    // depth pictures smear the edges of steps, so blur the heights as well as adding noise
+    for (let n = 0; n < 60000; n++) {
+      const t = -2.4 + r() * 4,
+        w = (r() - 0.5) * 3.4;
+      if (t > 0 && Math.abs(w) > half) continue;
+      const h = t < -blur ? 0 : (height(t - blur) + height(t) * 2 + height(t + blur)) / 4;
+      m.add(up[0] * t - up[1] * w, h + noise() * 0.025, up[1] * t + up[0] * w, null, 0.02);
+    }
+    const { holes } = designCourse(m, k),
+      h = holes.find((q) => q.kind === 'stairs');
+    if (!h) continue;
+    found++;
+    assert.ok(h.stairs.up[0] * up[0] + h.stairs.up[1] * up[1] > 0.98, 'faces the right way');
+    assert.ok(h.stairs.steps <= 5, 'only uses the bottom steps');
+    assert.ok(play(h), 'can be finished');
+  }
+  console.log(`  found ${found} of ${tries} noisy staircases`);
+  assert.ok(found >= tries * 0.85);
+});
+test('ordinary furniture is never mistaken for stairs', () => {
+  for (const room of ROOMS) {
+    const kinds = course(copyRoom(room)).holes.map((h) => h.kind);
+    assert.equal(kinds.includes('stairs'), room.name === 'Hallway', room.name);
+  }
+});
+test('the ball tumbles down the steps and cannot roll back up', () => {
+  const h = course(copyRoom(ROOMS[3])).holes.find((q) => q.kind === 'stairs'),
+    { up } = h.stairs,
+    b = newBall(h);
+  assert.ok(b.y > h.stairs.rise * (h.stairs.steps - 0.5));
+  let t = 0;
+  const go = (x, z, p) => {
+    putt(b, x, z, p);
+    while (b.moving) roll(h, b, 1 / 60, (t += 1 / 60));
+  };
+  go(-up[0], -up[1], 0.6);
+  assert.ok(b.in || b.y < 0.05, 'reaches the floor');
+  Object.assign(b, { x: h.stairs.foot[0] - up[0] * 0.2, z: h.stairs.foot[1] - up[1] * 0.2, y: 0, in: false });
+  go(up[0], up[1], 0.7);
+  assert.ok(b.y < 0.05, 'bounces off the bottom step');
+});
 test('moving furniture changes the course', () => {
   const a = copyRoom(ROOMS[0]),
     b = copyRoom(ROOMS[0]);
@@ -73,7 +175,7 @@ test('moving furniture changes the course', () => {
     holes.map((h) => h.path),
   );
   for (const h of holes)
-    if (h.kind !== 'drop')
+    if (h.kind !== 'drop' && h.kind !== 'stairs')
       for (const p of h.path) assert.ok(!map.isThing(at(...p)), 'nothing goes through the moved table');
 });
 test('an empty floor, a tiny room and a hopeless one', () => {

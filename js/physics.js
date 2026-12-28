@@ -1,5 +1,6 @@
 // How the ball rolls, bounces, drops and falls in.
 import { field, surfaceAt, BALL, CUP } from './course.js';
+import { onStairs, stepHeight } from './stairs.js';
 
 //                    sand  lava  river meadow space ice
 export const DRAG = [1.15, 0.36, 0.5, 0.55, 0.5, 0.2];
@@ -15,7 +16,8 @@ export function bump(h, x, z) {
     0.008 * far * Math.min(1, Math.max(0, field(h, h.d, x, z) / 0.08)) * (1 + Math.sin(x * 8.3 + 1) * Math.sin(z * 7.7))
   );
 }
-export const ground = (h, x, z) => (onDeck(h, x, z) ? h.deckH : 0) + bump(h, x, z);
+export const ground = (h, x, z) =>
+  (h.stairs ? stepHeight(h.stairs, x, z) : onDeck(h, x, z) ? h.deckH : 0) + bump(h, x, z);
 export const slope = (f, x, z, e = 0.03) => [
   (f(x + e, z) - f(x - e, z)) / (2 * e),
   (f(x, z + e) - f(x, z - e)) / (2 * e),
@@ -29,6 +31,13 @@ export function sliderAt(o, t) {
     n = [-o.dir[1], o.dir[0]],
     reach = Math.max(0, (k > 0 ? o.sides[1] : o.sides[0]) - o.r - 0.02) * k;
   return [o.p[0] + n[0] * reach, o.p[1] + n[1] * reach];
+}
+export function armAt(o, t) {
+  const a = swing(o, t) * Math.PI * 2,
+    l = Math.max(0.08, Math.min(o.sides[0], o.sides[1]) - 0.11),
+    x = Math.cos(a) * l,
+    z = Math.sin(a) * l;
+  return [o.p[0] - x, o.p[1] - z, o.p[0] + x, o.p[1] + z];
 }
 export function newBall(h) {
   const [x, z] = h.tee;
@@ -52,9 +61,15 @@ export function putt(b, dx, dz, power) {
   const v = 0.35 + Math.min(1, power) ** 1.25 * (TOP - 0.35);
   Object.assign(b, { vx: dx * v, vz: dz * v, moving: true, age: 0, from: [b.x, b.z], fromY: b.y });
 }
+// How much speed a bounce keeps. A rolling ball loses a lot: its spin still pushes it at the wall afterward.
+//                        sand lava river meadow space ice
+export const REBOUND = [0.45, 0.65, 0.5, 0.5, 0.5, 0.55];
+const SCRUB = 0.94; // and what it keeps sliding along the wall
 function bounce(b, nx, nz, back, keep) {
-  const v = b.vx * nx + b.vz * nz;
+  let v = b.vx * nx + b.vz * nz;
   if (v >= 0) return 0;
+  b.vx = v * nx + (b.vx - v * nx) * SCRUB;
+  b.vz = v * nz + (b.vz - v * nz) * SCRUB;
   b.vx -= (1 + keep) * v * nx;
   b.vz -= (1 + keep) * v * nz;
   b.x += nx * back;
@@ -121,6 +136,21 @@ function step(h, b, t) {
       ax += (cx / c) * 0.42;
       az += (cz / c) * 0.42;
     }
+    for (const o of h.parts) {
+      if (o.type !== 'fan' && o.type !== 'boost') continue;
+      const dx = b.x - o.p[0],
+        dz = b.z - o.p[1],
+        f = dx * o.dir[0] + dz * o.dir[1];
+      if (o.type === 'boost' && Math.abs(f) < 0.12 && Math.hypot(dx, dz) < 0.2 && v < 2.3) {
+        ax += o.dir[0] * 3.2;
+        az += o.dir[1] * 3.2;
+      } else if (o.type === 'fan' && Math.abs(f) < 0.3 && Math.hypot(dx, dz) < 0.6) {
+        // strong enough to bend a putt, never enough to shift a resting ball
+        const k = Math.min(0.45, DRAG[surf] * 0.85) * -o.from;
+        ax -= o.dir[1] * k;
+        az += o.dir[0] * k;
+      }
+    }
     const push = Math.hypot(ax, az);
     if (v < 0.035 && push <= DRAG[surf]) {
       b.vx = b.vz = 0;
@@ -132,7 +162,9 @@ function step(h, b, t) {
     b.vz += az * STEP - b.vz * drag;
     v = Math.hypot(b.vx, b.vz);
     if (c < CUP * 0.92 && b.y < 0.05) {
-      if (v < 1.55) {
+      // How far off centre is it, and is it slow enough to drop from there? Fast or glancing putts lip out.
+      const miss = Math.abs(b.vx * cz - b.vz * cx) / (v || 1);
+      if (v < 0.3 || v < 1.5 * Math.sqrt(Math.max(0, 1 - (miss / CUP) ** 2))) {
         b.in = true;
         b.moving = false;
         return;
@@ -149,7 +181,7 @@ function step(h, b, t) {
       l = Math.hypot(...g) || 1;
     // Is this rail standing against real furniture, or is it our own?
     const real = field(h, h.real, b.x, b.z) < BALL + 0.02;
-    if (bounce(b, g[0] / l, g[1] / l, BALL - e, surf === 1 ? 0.95 : 0.7) > 0.25) b.hitReal = real;
+    if (bounce(b, g[0] / l, g[1] / l, BALL - e, REBOUND[surf] * (real ? 0.88 : 1)) > 0.25) b.hitReal = real;
   }
   if (h.plat && b.y < h.deckH - BALL && field(h, h.plat, b.x, b.z) > -BALL) {
     const g = slope((x, z) => field(h, h.plat, x, z), b.x, b.z, 0.04),
@@ -161,18 +193,51 @@ function step(h, b, t) {
       b.z -= (g[1] / l) * back;
     }
   }
+  if (h.stairs) {
+    // The first step edge that is too high for the ball to pass
+    const s = h.stairs,
+      k = Math.floor((b.y + 0.02) / s.rise),
+      over = onStairs(s, b.x, b.z)[0] - k * s.run + BALL;
+    if (k < s.steps && over > 0 && !bounce(b, -s.up[0], -s.up[1], over, 0.5)) {
+      b.x -= s.up[0] * over;
+      b.z -= s.up[1] * over;
+    }
+  }
   if (b.y < h.deckH + 0.2)
     for (const o of h.parts) {
-      if (o.type === 'peg') capsule(b, ...o.p, ...o.p, o.r, 1.05);
+      if (o.type === 'peg') capsule(b, ...o.p, ...o.p, o.r, 0.9);
       else if (o.type === 'slider') {
         const p = sliderAt(o, t);
         capsule(b, ...p, ...p, o.r, 0.8);
-      } else {
+      } else if (o.type === 'spinner') {
+        // Measure the hit as seen from the moving arm
+        const [ax, az, bx, bz] = armAt(o, t),
+          w = (Math.PI * 2) / o.period,
+          sx = -(b.z - o.p[1]) * w,
+          sz = (b.x - o.p[0]) * w;
+        b.vx -= sx;
+        b.vz -= sz;
+        capsule(b, ax, az, bx, bz, 0.018, 0.5);
+        b.vx += sx;
+        b.vz += sz;
+      } else if (o.type === 'wall') {
+        const n = [-o.dir[1], o.dir[0]],
+          reach = o.from < 0 ? -o.sides[0] : o.sides[1];
+        capsule(
+          b,
+          o.p[0] + n[0] * reach,
+          o.p[1] + n[1] * reach,
+          o.p[0] - n[0] * 0.03 * o.from,
+          o.p[1] - n[1] * 0.03 * o.from,
+          0.022,
+          0.5,
+        );
+      } else if (o.type === 'door') {
         const n = [-o.dir[1], o.dir[0]],
           at = (k) => [o.p[0] + n[0] * k, o.p[1] + n[1] * k];
-        capsule(b, ...at(-o.sides[0]), ...at(-o.open), 0.022, 0.6);
-        capsule(b, ...at(o.open), ...at(o.sides[1]), 0.022, 0.6);
-        if (doorShut(o, t)) capsule(b, ...at(-o.open), ...at(o.open), 0.015, 0.6);
+        capsule(b, ...at(-o.sides[0]), ...at(-o.open), 0.022, 0.5);
+        capsule(b, ...at(o.open), ...at(o.sides[1]), 0.022, 0.5);
+        if (doorShut(o, t)) capsule(b, ...at(-o.open), ...at(o.open), 0.015, 0.5);
       }
     }
   // Squeezed from two sides at once: the rail always wins
@@ -219,6 +284,13 @@ export function wake(h, b, t) {
           age: 0,
           from: [b.x, b.z],
         });
+    } else if (o.type === 'spinner') {
+      const [ax, az, bx, bz] = armAt(o, t),
+        dx = bx - ax,
+        dz = bz - az,
+        k = Math.max(0, Math.min(1, ((b.x - ax) * dx + (b.z - az) * dz) / (dx * dx + dz * dz)));
+      if (Math.hypot(b.x - ax - dx * k, b.z - az - dz * k) < 0.018 + BALL)
+        Object.assign(b, { vx: 0, vz: 0, moving: true, age: 0, from: [b.x, b.z] });
     } else if (o.type === 'door' && doorShut(o, t)) {
       const dx = b.x - o.p[0],
         dz = b.z - o.p[1],

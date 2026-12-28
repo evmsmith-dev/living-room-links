@@ -240,3 +240,60 @@ test('AR: scan a room, play in it, turn the lights off, move a table', async ({ 
   await page.getByRole('button', { name: 'Leave' }).click();
   await expect(page.locator('#start')).toBeVisible();
 });
+
+test('AR: a real staircase becomes a hole', async ({ page }) => {
+  test.setTimeout(150_000);
+  const iwer = join(dirname(createRequire(import.meta.url).resolve('iwer/package.json')), 'build/iwer.min.js');
+  await page.addInitScript({ content: readFileSync(iwer, 'utf8') });
+  await page.goto('/');
+  await page.evaluate(pretendPhone);
+  await page.evaluate(async () => {
+    const { ROOMS, copyRoom } = await import('/js/rooms.js');
+    window.phone.room = copyRoom(ROOMS[3]);
+    window.phone.changeRoom();
+    document.getElementById('ar').hidden = false;
+  });
+  await page.getByRole('button', { name: 'Play in my room' }).click();
+  // Set the floor on the bottom step by mistake. It should notice and correct itself.
+  await page.evaluate(() => window.phone.stand(-1, 1.6, -1.08, 0.07, 0.18));
+  await page.waitForTimeout(1000);
+  await page.getByRole('button', { name: 'This is the floor' }).click();
+  // Stay on the floor and look over the bottom steps, then the hall
+  for (const v of [
+    [-1, 1.7, -1.1, 0.1, 0.1],
+    [-1.3, 1.6, -1.2, -0.4, 0.4],
+    [-0.8, 1.6, -1, -0.8, 0.7],
+    [-0.4, 1.5, -1.1, 1.2, 0],
+    [-1.6, 1.4, -0.4, 1.6, 0],
+    [0.4, 1.2, 0.2, 2.1, 0],
+    [1.4, 1.2, 1.2, 2.1, 0],
+    [1.3, 0.4, 1.1, -0.8, 0],
+  ]) {
+    await page.evaluate((a) => window.phone.stand(...a), v);
+    await page.waitForTimeout(1500);
+  }
+  await expect(page.locator('#scanTip')).toContainText('Found your stairs', { timeout: 15_000 });
+  expect(Math.abs((await page.evaluate(() => window.lab.W.root.position.y)) + 1.45)).toBeLessThan(0.04);
+  await page.getByRole('button', { name: 'Build my course' }).click();
+  await expect(page.locator('#play')).toBeVisible({ timeout: 20_000 });
+  const at = await page.evaluate(() => window.lab.S.holes.findIndex((h) => h.kind === 'stairs'));
+  expect(at).toBeGreaterThanOrEqual(0);
+  for (let i = 0; i < at; i++) {
+    await page.evaluate(() => document.getElementById('skip').onclick());
+    await page.locator('#next').click();
+  }
+  await expect(page.locator('#holeName')).toHaveText('The Staircase');
+  await page.evaluate(() => window.phone.stand(-0.5, 1.9, -1.05, -0.2, 0.3));
+  await page.waitForTimeout(1500);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/ar-stairs.png` });
+  const end = await page.evaluate(async () => {
+    const { S, putt } = window.lab,
+      { up } = S.holes[S.at].stairs;
+    const high = S.ball.y;
+    putt(Math.atan2(-up[0], -up[1]), 0.6);
+    while (S.phase === 'roll') await new Promise((r) => setTimeout(r, 50));
+    return { high, low: S.ball.y, in: S.ball.in };
+  });
+  expect(end.high).toBeGreaterThan(0.5);
+  expect(end.in || end.low < 0.05).toBe(true);
+});

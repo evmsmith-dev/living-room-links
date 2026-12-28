@@ -1,5 +1,6 @@
 // Reads the room map and designs holes to suit it. Nothing here draws, so it is easy to test.
 import { CELL, N, HALF, THEMES, at, centre, sample, signed, groups } from './room-map.js';
+import { findStairs, onStairs, spotOn } from './stairs.js';
 
 export const FINE = 0.035,
   CUP = 0.06,
@@ -144,6 +145,21 @@ function describe(R, path) {
     if (R.patch[at(...p)] < 6) rug++;
   });
   const ends = Math.min(sample(R.clear, ...path[0]), sample(R.clear, ...path[n - 1]));
+  // What stands around the cup: how boxed in it is, and the tallest thing beside it
+  const cup = path[n - 1];
+  let nook = 0,
+    tower = 0;
+  for (let q = 0; q < 8; q++) {
+    const a = (q * Math.PI) / 4;
+    for (let k = 0.2; k < 0.62; k += 0.06) {
+      const i = at(cup[0] + Math.cos(a) * k, cup[1] + Math.sin(a) * k);
+      if (i < 0 || !R.thing[i]) continue;
+      nook++;
+      for (const j of [i, at(cup[0] + Math.cos(a) * (k + 0.1), cup[1] + Math.sin(a) * (k + 0.1))])
+        if (j >= 0 && R.thing[j]) tower = Math.max(tower, R.tall[j]);
+      break;
+    }
+  }
   let main = -1,
     best = 0;
   for (const [id, k] of near) if (k > best) [main, best] = [id, k];
@@ -156,6 +172,8 @@ function describe(R, path) {
     beside: beside / n,
     rug: rug / n,
     ends,
+    nook,
+    tower,
     main,
   };
 }
@@ -166,6 +184,10 @@ const SCORE = {
     c.tight < 0.44 && c.ends > c.tight && c.len > 1.2 && c.len < 4 ? 4 - c.tight * 3 - (c.bend - 1) * 2 : -1,
   around: (c) =>
     c.bend > 1.22 && c.main >= 0 && c.len > 1.6 ? Math.min(c.bend, 2.6) * 2 + Math.min(c.len, 4) * 0.3 : -1,
+  tower: (c) => (c.tower > 1.1 && c.len > 1.2 && c.bend < 1.6 ? 2 + c.tower + Math.min(c.len, 3) * 0.4 : -1),
+  corner: (c) => (c.nook > 2 && c.len > 1.2 && c.bend < 1.8 ? c.nook * 0.7 + Math.min(c.len, 3) * 0.4 : -1),
+  tour: (c) => (c.len > 2.8 ? Math.min(c.len, 6.5) : -1),
+  spare: (c) => (c.len > 1.2 && c.bend < 1.7 ? 2 + Math.min(c.len, 3) * 0.5 : -1),
   rug: (c) =>
     c.rug > 0.2 && c.rug < 0.92 && c.len > 1.2 ? 4 - Math.abs(c.rug - 0.55) * 3 + Math.min(c.len, 3) * 0.2 : -1,
 };
@@ -234,7 +256,46 @@ function dropHoles(R, rand) {
   return out.sort((a, b) => b.score - a.score);
 }
 
-export function designCourse(map, seed = 1) {
+// Down the stairs: tee off a few steps up, and let the ball tumble to the floor
+function stairHole(R, rand) {
+  const s = findStairs(R.thing, R.tall, R.free);
+  if (!s) return null;
+  R.stairs = s;
+  for (const out of [0.45, 0.38, 0.55]) {
+    const land = spotOn(s, -out);
+    if (at(...land) < 0 || sample(R.clear, ...land) < 0.24) continue;
+    const w = walks(R.clear, at(...land));
+    let best = null;
+    for (let n = 0; n < 4000; n++) {
+      const c = Math.floor(rand() * N * N);
+      if (R.clear[c] < 0.27 || !(w.cost[c] > 0.45 && w.cost[c] < 3)) continue;
+      const p = centre(c),
+        ahead = -onStairs(s, ...p)[0] / (gap(p, s.foot) || 1),
+        score = Math.min(w.cost[c], 1.5) + ahead * 0.6;
+      if (ahead > 0.2 && (!best || score > best.score)) best = { score, c };
+    }
+    if (!best) continue;
+    const path = spread([spotOn(s, (s.steps - 0.5) * s.run), land]).concat(route(R.clear, w, best.c).slice(1));
+    return { ...describe(R, path), kind: 'stairs', stairs: s, main: -1 };
+  }
+  return null;
+}
+
+// Each hole gets one feature, and no feature is used twice on a course.
+// The first group comes from the shape of the room. The rest fill a longer course.
+const FEATURE = {
+  open: 'windmill',
+  squeeze: 'gate',
+  around: 'mushrooms',
+  edge: 'vacuum',
+  tower: 'fan',
+  corner: 'spinner',
+  tour: 'boost',
+};
+const FILL = ['chicane', 'twins', 'mushrooms', 'spinner', 'vacuum', 'fan', 'boost', 'windmill', 'gate'];
+const ORDER = ['open', 'stairs', 'drop', 'rug', 'squeeze', 'around', 'edge', 'tower', 'corner', 'tour'];
+
+export function designCourse(map, seed = 1, want = 6) {
   const R = map.read(),
     rand = seeded(seed),
     roomy = [];
@@ -259,14 +320,14 @@ export function designCourse(map, seed = 1) {
     for (const b of spots) if (w.cost[b] > 1 && w.cost[b] < 7) found.push(describe(R, route(R.clear, w, b)));
   }
   if (!found.length) return { holes: [], R };
-  const area = roomy.length * CELL * CELL,
-    want = area < 1.2 ? 3 : area < 3 ? 4 : area < 5 ? 5 : 6,
-    picked = [];
+  const picked = [];
   // Prefer tees and cups in places no earlier hole has used
   const fresh = (c) =>
     picked.reduce((sum, p) => {
       const near = (a, b) => Math.min(0.8, gap(a, b)) - 0.8,
         [t, u, v, w] = [p.path[0], p.path.at(-1), c.path[0], c.path.at(-1)];
+      // too much like a hole we already have, forward or backward
+      if (gap(t, v) + gap(u, w) < 0.6 || gap(t, w) + gap(u, v) < 0.6) return -99;
       return sum + near(u, w) + near(t, v) * 0.5 + (gap(t, w) + gap(u, v) < 1 ? -3 : 0);
     }, 0);
   const take = (kind) => {
@@ -277,16 +338,20 @@ export function designCourse(map, seed = 1) {
       const t = s + fresh(c) * 1.4;
       if (!best || t > best.t) best = { t, c };
     }
-    if (best) picked.push({ ...best.c, kind });
-    return !!best;
+    if (!best || best.t < -20) return;
+    const taken = picked.map((p) => p.feature),
+      feature = kind === 'rug' ? 'rug' : FEATURE[kind] || FILL.find((f) => !taken.includes(f));
+    if (feature) picked.push({ ...best.c, kind, feature });
   };
   const drop = dropHoles(R, rand)[0];
-  for (const kind of ['open', 'squeeze', 'rug', 'around', 'drop', 'edge']) {
+  const stairs = stairHole(R, rand);
+  for (const kind of ORDER) {
     if (picked.length >= want) break;
-    if (kind === 'drop') drop && picked.push(drop);
+    if (kind === 'drop') drop && picked.push({ ...drop, feature: 'drop' });
+    else if (kind === 'stairs') stairs && picked.push({ ...stairs, feature: 'stairs' });
     else take(kind);
   }
-  for (const kind of ['edge', 'around', 'open', 'open', 'open']) if (picked.length < want) take(kind);
+  for (let n = picked.length; n < want; n++) take('spare');
   const used = [];
   const holes = picked.map((c, i) => {
     const h = buildHole(R, c, used, rand);
@@ -297,9 +362,20 @@ export function designCourse(map, seed = 1) {
   return { holes, R };
 }
 
+const SPARE = {
+  chicane: 'The Zigzag',
+  twins: 'The Double Gate',
+  mushrooms: 'The Mushroom Patch',
+  spinner: 'The Spinner',
+  vacuum: 'The Vacuum',
+  fan: 'The Breeze',
+  boost: 'The Express',
+  windmill: 'The Windmill',
+  gate: 'The Gate',
+};
 const NAMES = { sand: 'brown', lava: 'red', river: 'blue', meadow: 'green', space: 'dark', ice: 'pale' };
 export function buildHole(R, c, used, rand) {
-  const { path, kind, deck } = c;
+  const { path, kind, deck, stairs = null } = c;
   // The strongest colour near the path sets the theme. A colour already used counts for less.
   const votes = [0, 0, 0, 0, 0, 0];
   let inked = 0;
@@ -329,7 +405,7 @@ export function buildHole(R, c, used, rand) {
   // A close-up grid of this hole: how far inside the fairway each point is, and how far along
   const xs = path.map((p) => p[0]),
     zs = path.map((p) => p[1]),
-    M = 0.5,
+    M = 0.6,
     x0 = Math.min(...xs) - M,
     z0 = Math.min(...zs) - M,
     nx = Math.ceil((Math.max(...xs) + M - x0) / FINE) + 1,
@@ -371,7 +447,13 @@ export function buildHole(R, c, used, rand) {
           t = Math.max(0, Math.min(1, ((x - ax[0]) * dx + (z - ax[1]) * dz) / (dx * dx + dz * dz)));
         room = Math.max(room, plat[k] - 0.02, 0.17 - Math.hypot(x - ax[0] - dx * t, z - ax[1] - dz * t));
       }
-      d[k] = Math.min(wide - best, room);
+      if (stairs) {
+        const [t, side] = onStairs(stairs, x, z);
+        room = Math.max(room, Math.min(stairs.half - Math.abs(side), stairs.steps * stairs.run - t, t + 0.4));
+      }
+      // Open out into a green around the cup, where there's floor for it, so a ball has room to miss
+      const green = Math.max(0, Math.min(1, (bs - total + 0.7) / 0.5));
+      d[k] = Math.min(wide + 0.16 * green * green * (3 - 2 * green) - best, room);
       real[k] = room;
       s[k] = bs;
       const p = R.patch[at(x, z)];
@@ -402,10 +484,31 @@ export function buildHole(R, c, used, rand) {
     plat,
     surf,
     deckH: deck ? deck.h : 0,
+    stairs,
     tee: path[0],
     cup: path.at(-1),
     parts: [],
   };
+  // Set the cup to one side of the rounded end. In the very middle, the curve would steer every bounce into it.
+  {
+    const a = path[path.length - 4],
+      b = hole.cup,
+      l = gap(a, b) || 1,
+      u = [(b[0] - a[0]) / l, (b[1] - a[1]) / l],
+      side = rand() < 0.5 ? -1 : 1;
+    for (const [back, off] of [
+      [0.04, 0.12 * side],
+      [0.04, -0.12 * side],
+      [0.1, 0.07 * side],
+      [0.1, -0.07 * side],
+      [0.12, 0],
+    ]) {
+      const p = [b[0] - u[0] * back - u[1] * off, b[1] - u[1] * back + u[0] * off];
+      if (field(hole, d, ...p) < CUP + 0.07) continue;
+      hole.cup = p;
+      break;
+    }
+  }
   const across = (o) => {
     // how far the fairway reaches to each side here
     const n = [-o.dir[1], o.dir[0]];
@@ -429,19 +532,40 @@ export function buildHole(R, c, used, rand) {
       r: 0.04,
     });
   };
-  if (kind === 'open') door('windmill', 0.56, 0.1, 3.4);
-  if (kind === 'squeeze') door('gate', along[c.where] / total, 0.1, 3);
-  if (kind === 'around') {
-    peg(0.45, 0.55);
-    peg(0.7, -0.55);
+  const put = (type, t, more) => {
+    const o = spot(t);
+    hole.parts.push({ type, ...o, sides: across(o), phase: rand(), ...more });
+  };
+  const feature = c.feature;
+  hole.feature = feature;
+  if (feature === 'windmill') door('windmill', 0.56, 0.1, 3.4);
+  if (feature === 'gate') door('gate', kind === 'squeeze' ? along[c.where] / total : 0.52, 0.1, 3);
+  if (feature === 'twins') {
+    door('gate', 0.38, 0.1, 3);
+    door('gate', 0.66, 0.1, 3);
+    hole.parts[1].phase = (hole.parts[0].phase + 0.5) % 1;
   }
-  if (kind === 'edge') {
-    const o = spot(0.55);
-    hole.parts.push({ type: 'slider', ...o, sides: across(o), r: 0.055, period: 3.2, phase: rand() });
+  if (feature === 'mushrooms') {
+    peg(0.42, 0.55);
+    peg(0.56, -0.5);
+    peg(0.7, 0.45);
   }
-  if (kind === 'rug') {
-    peg(0.4, -0.5);
-    peg(0.62, 0.5);
+  if (feature === 'vacuum') put('slider', 0.55, { r: 0.055, period: 3.2 });
+  if (feature === 'spinner') put('spinner', 0.54, { period: 4.2 });
+  if (feature === 'boost') {
+    put('boost', 0.28);
+    put('boost', 0.6);
+  }
+  if (feature === 'chicane') {
+    put('wall', 0.4, { from: -1 });
+    put('wall', 0.64, { from: 1 });
+  }
+  if (feature === 'fan') {
+    // The breeze blows from the side nearest the furniture
+    const o = spot(0.55),
+      n = [-o.dir[1], o.dir[0]],
+      room = (q) => sample(R.clear, o.p[0] + n[0] * q * 0.3, o.p[1] + n[1] * q * 0.3);
+    put('fan', 0.55, { from: room(-1) < room(1) ? -1 : 1 });
   }
   const thing = c.main >= 0 ? R.things.list[c.main] : null;
   let tone = '',
@@ -469,11 +593,22 @@ export function buildHole(R, c, used, rand) {
     rug: ['The Rug', `The ${NAMES[THEMES[hole.rug ?? theme]]} patch of floor changed the course.`],
     around: ['The Long Way Round', `The course bends around the ${size}.`],
     drop: ['The Drop', `You tee off from the top of the ${size}.`],
+    stairs: [
+      'The Staircase',
+      `You tee off ${stairs?.steps} steps up your stairs. Stay on the floor to putt, there’s no need to climb.`,
+    ],
     edge: ['The Wall Run', `The course runs along the ${size}.`],
+    tower: ['The Foot of the Tower', `The cup is beneath something about ${cm(c.tower)} tall.`],
+    corner: ['The Tight Corner', 'The cup is tucked into the most boxed-in spot in the room.'],
+    tour: ['The Grand Tour', `This is the longest walk in the room: ${total.toFixed(1)} m.`],
+    spare: [SPARE[feature], `This uses ${total.toFixed(1)} m of floor no other hole plays the same way.`],
   }[kind];
   hole.par = Math.min(
     5,
-    2 + (total > 2.4 ? 1 : 0) + (c.bend > 1.4 ? 1 : 0) + (kind === 'squeeze' || kind === 'drop' ? 1 : 0),
+    2 +
+      (total > 2.4 ? 1 : 0) +
+      (c.bend > 1.4 ? 1 : 0) +
+      (['gate', 'drop', 'stairs', 'twins', 'chicane'].includes(feature) ? 1 : 0),
   );
   return hole;
 }
