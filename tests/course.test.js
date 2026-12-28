@@ -21,7 +21,7 @@ function play(h, limit = 20) {
     let best = null;
     const all = [];
     for (let a = 0; a < 48; a++)
-      for (const p of [0.12, 0.22, 0.35, 0.55, 0.8]) {
+      for (const p of [0.12, 0.22, 0.35, 0.55, 0.75, 1]) {
         const c = { ...b };
         let u = t;
         putt(c, Math.cos((a * Math.PI) / 24), Math.sin((a * Math.PI) / 24), p);
@@ -30,7 +30,10 @@ function play(h, limit = 20) {
           u += 1 / 60;
         }
         const score = c.in ? -1 : h.total - field(h, h.s, c.x, c.z) + Math.hypot(c.x - h.cup[0], c.z - h.cup[1]) * 0.3;
-        assert.ok(c.in || field(h, h.d, c.x, c.z) > 0, 'the ball never rests off the course');
+        assert.ok(
+          c.in || c.out || field(h, h.d, c.x, c.z) > 0,
+          `${h.name}: the ball rests off the course at ${[c.x, c.y, c.z, field(h, h.d, c.x, c.z), c.age]}`,
+        );
         const shot = { score, c, u };
         all.push(shot);
         if (!best || score < best.score) best = shot;
@@ -62,9 +65,9 @@ for (const room of ROOMS)
     assert.ok(new Set(holes.map((h) => h.kind)).size >= 4, holes.map((h) => h.kind).join());
     assert.ok(new Set(holes.map((h) => h.theme)).size >= 3, holes.map((h) => h.themeName).join());
     for (const h of holes) {
-      for (const [x, z] of h.path) {
+      for (const [x, z] of h.kind === 'island' ? [] : h.path) {
         assert.ok(field(h, h.d, x, z) > BALL, `${h.name} is wide enough to roll along`);
-        if (!['drop', 'stairs'].includes(h.kind))
+        if (!['drop', 'stairs', 'jump', 'climb', 'island'].includes(h.kind))
           assert.ok(sample(R.clear, x, z) > 0, `${h.name} stays off the furniture`);
       }
       const n = play(h);
@@ -175,8 +178,69 @@ test('moving furniture changes the course', () => {
     holes.map((h) => h.path),
   );
   for (const h of holes)
-    if (h.kind !== 'drop' && h.kind !== 'stairs')
+    if (!['drop', 'stairs', 'jump', 'climb', 'island'].includes(h.kind))
       for (const p of h.path) assert.ok(!map.isThing(at(...p)), 'nothing goes through the moved table');
+});
+test('books, boxes and couches become part of the holes', () => {
+  const kinds = (i) => course(copyRoom(ROOMS[i]), 1, 9).holes;
+  const living = kinds(0);
+  console.log('  living room:', living.map((h) => h.feature).join());
+  for (const f of ['hop', 'climb'])
+    assert.ok(
+      living.some((h) => h.feature === f),
+      f,
+    );
+  assert.ok(kinds(1).some((h) => ['jump', 'island'].includes(h.feature)));
+  const jump = living.find((h) => h.feature === 'hop'),
+    d = [jump.path[1][0] - jump.path[0][0], jump.path[1][1] - jump.path[0][1]],
+    l = Math.hypot(...d);
+  // a soft putt rolls back, a firm one flies
+  const go = (p) => {
+    const b = newBall(jump);
+    let high = 0,
+      air = 0;
+    putt(b, d[0] / l, d[1] / l, p);
+    while (b.moving) {
+      roll(jump, b, 1 / 240, 0);
+      high = Math.max(high, b.y);
+      if (b.air) air++;
+    }
+    return { b, high, air: air / 240 };
+  };
+  const firm = go(0.7);
+  assert.ok(firm.air > 0.1, `flew for ${firm.air}`);
+  const climb = living.find((h) => h.feature === 'climb'),
+    c = newBall(climb);
+  putt(c, (climb.path[1][0] - climb.path[0][0]) / 0.05, (climb.path[1][1] - climb.path[0][1]) / 0.05, 0.3);
+  while (c.moving) roll(climb, c, 1 / 60, 0);
+  assert.ok(c.y < 0.1, 'a soft putt rolls back down');
+});
+test('only a flying ball can leave the course', () => {
+  const r = seeded(8);
+  let flat = 0,
+    flown = 0;
+  for (const room of ROOMS)
+    for (const h of course(copyRoom(room), 1, 9).holes)
+      for (let k = 0; k < 120; k++) {
+        const b = newBall(h),
+          a = r() * 6.3;
+        let t = r() * 9;
+        putt(b, Math.cos(a), Math.sin(a), 0.4 + r() * 0.6);
+        while (b.moving) roll(h, b, 1 / 60, (t += 1 / 60));
+        if (b.out) h.lift || h.plat || h.stairs ? flown++ : flat++;
+        else assert.ok(b.in || field(h, h.d, b.x, b.z) > 0, `${h.name} left the ball in limbo`);
+      }
+  console.log(`  ${flown} wild putts flew off ramps and drops, ${flat} left flat holes`);
+  assert.equal(flat, 0);
+  assert.ok(flown > 0);
+});
+test('a tapped object is used even if the phone saw nothing there', () => {
+  const m = new RoomMap();
+  for (let x = -1.5; x < 1.5; x += 0.03) for (let z = -1; z < 1; z += 0.03) for (let k = 0; k < 4; k++) m.add(x, 0, z);
+  assert.ok(!designCourse(m, 1, 6).holes.some((h) => h.feature === 'hop'));
+  m.marks.push([0.1, 0]);
+  const h = designCourse(m, 1, 6).holes.find((q) => q.feature === 'hop');
+  assert.ok(h && play(h));
 });
 test('small spaces still give as many holes as you chose', () => {
   for (const [w, l] of [

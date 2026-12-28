@@ -1,8 +1,8 @@
 // Runs the game: choosing a room, scanning, aiming, scoring.
-import { RoomMap } from './room-map.js';
+import { RoomMap, at as cellAt } from './room-map.js';
 import { designCourse, field } from './course.js';
 import { ROOMS, copyRoom, mapRoom } from './rooms.js';
-import { newBall, putt, roll, wake } from './physics.js';
+import { newBall, putt, roll, wake, rescue } from './physics.js';
 import { findStairs } from './stairs.js';
 import * as W from './world.js';
 import { canAR, startAR } from './ar.js';
@@ -89,6 +89,11 @@ function teach() {
   }, 5500);
 }
 const PART = {
+  hop: 'Too soft, and it rolls back down.',
+  jump: 'Too soft, and it rolls back down.',
+  leap: 'Too soft, and it rolls back down.',
+  climb: 'Too soft, and it rolls back down.',
+  island: ' ',
   fan: 'A fan blows across the middle, so aim into the breeze.',
   boost: 'Yellow arrows speed the ball up.',
   spinner: 'Time your putt past the spinning arm.',
@@ -264,7 +269,7 @@ function scanning(t) {
     k < 1
       ? S.stairs
         ? 'Found your stairs! Now show me more clear floor, until the bar is full.'
-        : 'Look slowly over the floor and along the furniture. Green dots are clear floor. Yellow dots are things to play around.'
+        : 'Look slowly over the floor and along the furniture. Green dots are clear floor. Yellow dots are things to use. Tap a book or box to make sure it’s in the game.'
       : S.stairs
         ? 'Found your stairs! They’ll be one of your holes. Keep looking around, or build it now.'
         : S.eyes.depth
@@ -349,7 +354,40 @@ function aimFrom(dx, dy) {
   if (now !== was) sound.blip(now);
   W.aimArrow(S.ball, S.aim.dir, S.aim.power);
 }
-touch.onpointerup = () => {
+// While scanning, tapping a thing makes sure it's used. Tapping it again takes that back.
+function markAt(x, y) {
+  const c = eyeCam(),
+    eyeCamera = c.cameras?.[0] || c;
+  W.root.updateMatrixWorld();
+  const a = new THREE.Vector3().setFromMatrixPosition(eyeCamera.matrixWorld),
+    b = new THREE.Vector3((x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2, 0.5)
+      .applyMatrix4(eyeCamera.projectionMatrixInverse)
+      .applyMatrix4(eyeCamera.matrixWorld);
+  W.root.worldToLocal(a);
+  const d = W.root.worldToLocal(b).sub(a).normalize();
+  for (let t = 0.2; t < 5; t += 0.02) {
+    const px = a.x + d.x * t,
+      py = a.y + d.y * t,
+      pz = a.z + d.z * t,
+      i = cellAt(px, pz);
+    if (i < 0) return;
+    if (py > (map.isThing(i) ? map.tall[i] : 0)) continue;
+    const old = map.marks.findIndex((q) => Math.hypot(q[0] - px, q[1] - pz) < 0.2);
+    if (old >= 0) map.marks.splice(old, 1);
+    else {
+      if (map.marks.length > 5) map.marks.shift();
+      map.marks.push([px, pz]);
+    }
+    sound.blip(old >= 0 ? 2 : 9);
+    sound.buzz(15);
+    W.showScan(map);
+    $('scanTip').textContent = old >= 0 ? 'OK, I’ll leave that one out.' : 'Got it. I’ll build that into the course.';
+    S.stuckAt = performance.now() - 2500;
+    return;
+  }
+}
+touch.onpointerup = (e) => {
+  if (ptr && S.phase === 'scan' && Math.hypot(ptr.x - ptr.sx, ptr.y - ptr.sy) < 14) markAt(e.clientX, e.clientY);
   if (ptr?.mode === 'aim' && S.aim) hit();
   if (drag?.moved) {
     const t = drag.g.userData.thing;
@@ -623,6 +661,13 @@ export function tick(ms, frame) {
     if (S.phase === 'roll' && !b.moving) {
       if (b.in) finish();
       else {
+        if (b.out) {
+          rescue(h, b);
+          S.strokes++;
+          score();
+          sound.tone(330, 0, 0.18, 0.08, 'triangle', 0.7);
+          tip('Out of bounds! That costs one extra stroke. Try again from the same spot.', 5000);
+        }
         S.phase = 'aim';
         faceCup();
         $('skip').hidden = S.strokes < 8;

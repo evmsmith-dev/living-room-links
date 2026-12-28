@@ -1,5 +1,7 @@
 // A bird's-eye map of the room: which floor is clear, what stands on it, how tall and what colour.
 // Points come from the phone's depth sensor in AR, or from the furniture list in a practice room.
+import { lowThings } from './objects.js';
+
 export const CELL = 0.06,
   N = 200, // 12 m across
   HALF = (CELL * N) / 2;
@@ -135,12 +137,19 @@ export class RoomMap {
       tb: z(),
       inked: z(),
       tinked: z(),
+      avg: z(),
+      avgN: z(),
+      marks: [],
     });
   }
   // y is metres above the floor. slack grows with distance, because depth gets less exact.
   add(x, y, z, rgb, slack = 0) {
     const i = at(x, z);
     if (i < 0) return;
+    if (Math.abs(y) < 0.16) {
+      this.avgN[i] = Math.min(24, this.avgN[i] + 1);
+      this.avg[i] += (y - this.avg[i]) / this.avgN[i];
+    }
     if (Math.abs(y) < 0.05 + slack) {
       this.floor[i] = Math.min(12, this.floor[i] + 1);
       // Fresh floor slowly wins, so moved furniture disappears from the map
@@ -191,6 +200,33 @@ export class RoomMap {
         } else if (!f[i] && !t[i] && around(f, i) >= 5) free[i] = 1;
       }
     }
+    const tall = this.tall.slice();
+    const low = lowThings(this, free, thing);
+    for (const cells of groups(low).list) {
+      if (cells.length < 5 || cells.length > 110) continue;
+      for (const i of cells) {
+        free[i] = 0;
+        thing[i] = 1;
+        tall[i] = this.avg[i];
+      }
+    }
+    // Things the player tapped, in case the phone saw nothing there
+    for (const [x, z] of this.marks) {
+      let seen = 0;
+      const spot = [];
+      for (let i = 0; i < n; i++) {
+        const [a, b] = centre(i);
+        if (Math.hypot(a - x, b - z) > 0.13) continue;
+        spot.push(i);
+        if (thing[i]) seen++;
+      }
+      if (seen > 3) continue;
+      for (const i of spot) {
+        free[i] = 0;
+        thing[i] = 1;
+        tall[i] = 0.045;
+      }
+    }
     const clear = signed(free),
       patch = new Uint8Array(n).fill(255),
       own = new Uint8Array(n).fill(255),
@@ -215,6 +251,6 @@ export class RoomMap {
     }
     for (const c of groups(odd).list) if (c.length * CELL * CELL < 0.25) for (const i of c) patch[i] = 255;
     const things = groups(thing);
-    return { map: this, free, thing, clear, patch, own, things, tall: this.tall };
+    return { map: this, free, thing, clear, patch, own, things, tall };
   }
 }

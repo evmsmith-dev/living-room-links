@@ -1,5 +1,5 @@
 // How the ball rolls, bounces, drops and falls in.
-import { field, surfaceAt, BALL, CUP } from './course.js';
+import { field, surfaceAt, liftAt, steepAt, BALL, CUP } from './course.js';
 import { onStairs, stepHeight } from './stairs.js';
 
 //                    sand  lava  river meadow space ice
@@ -10,14 +10,20 @@ const STEP = 1 / 240;
 export const onDeck = (h, x, z) => !!h.plat && field(h, h.plat, x, z) > 0;
 // Meadows roll gently, and flatten out near the cup
 export function bump(h, x, z) {
-  if (surfaceAt(h, x, z) !== 3) return 0;
+  if (h.lift || surfaceAt(h, x, z) !== 3) return 0;
   const far = Math.min(1, Math.max(0, (Math.hypot(x - h.cup[0], z - h.cup[1]) - 0.12) / 0.25));
   return (
     0.008 * far * Math.min(1, Math.max(0, field(h, h.d, x, z) / 0.08)) * (1 + Math.sin(x * 8.3 + 1) * Math.sin(z * 7.7))
   );
 }
 export const ground = (h, x, z) =>
-  (h.stairs ? stepHeight(h.stairs, x, z) : onDeck(h, x, z) ? h.deckH : 0) + bump(h, x, z);
+  (h.stairs
+    ? stepHeight(h.stairs, x, z)
+    : onDeck(h, x, z)
+      ? h.deckH
+      : h.lift
+        ? liftAt(h.lift, field(h, h.s, x, z))
+        : 0) + bump(h, x, z);
 export const slope = (f, x, z, e = 0.03) => [
   (f(x + e, z) - f(x - e, z)) / (2 * e),
   (f(x, z + e) - f(x, z - e)) / (2 * e),
@@ -54,12 +60,25 @@ export function newBall(h) {
     age: 0,
     hit: 0,
     hitReal: false,
+    out: false, // flew off the course
+    rise: 0,
+    top: h.power || TOP,
     from: [x, z],
   };
 }
 export function putt(b, dx, dz, power) {
-  const v = 0.35 + Math.min(1, power) ** 1.25 * (TOP - 0.35);
-  Object.assign(b, { vx: dx * v, vz: dz * v, moving: true, age: 0, from: [b.x, b.z], fromY: b.y });
+  const v = 0.35 + Math.min(1, power) ** 1.25 * ((b.top || TOP) - 0.35);
+  Object.assign(b, {
+    vx: dx * v,
+    vz: dz * v,
+    moving: true,
+    age: 0,
+    out: false,
+    air: false,
+    rise: 0,
+    from: [b.x, b.z],
+    fromY: b.y,
+  });
 }
 // How much speed a bounce keeps. A rolling ball loses a lot: its spin still pushes it at the wall afterward.
 //                        sand lava river meadow space ice
@@ -91,22 +110,62 @@ function capsule(b, ax, az, bx, bz, r, keep) {
     b.z += (ez / e) * back;
   }
 }
+// How high the rails stand. A ball in the air above them can leave the course.
+export const RAIL = 0.045,
+  REAL_RAIL = 0.075;
+const railTop = (h, x, z) => ground(h, x, z) + (field(h, h.real, x, z) < 0.05 ? REAL_RAIL : RAIL);
+// Out of bounds: bounce and roll on the real floor for a moment, then stop
+function stray(h, b) {
+  const low = h.land(b.x, b.z);
+  b.vy -= 9.8 * STEP;
+  b.y += b.vy * STEP;
+  if (b.y <= low) {
+    b.y = low;
+    if (b.vy < -0.5) b.hit = Math.max(b.hit, -b.vy * 0.5);
+    b.vy = b.vy < -0.5 ? -0.4 * b.vy : 0;
+    const v = Math.hypot(b.vx, b.vz),
+      k = Math.max(0, 1 - (1.1 * STEP) / (v || 1));
+    b.vx *= k;
+    b.vz *= k;
+  }
+  const x = b.x + b.vx * STEP,
+    z = b.z + b.vz * STEP;
+  if (h.land(x, z) > b.y + 0.03) {
+    b.vx *= -0.4;
+    b.vz *= -0.4;
+  } else {
+    b.x = x;
+    b.z = z;
+  }
+  b.away += STEP;
+  if (b.away > 1.6) {
+    b.vx = b.vz = b.vy = 0;
+    b.moving = false;
+  }
+}
 function step(h, b, t) {
+  if (b.out) return stray(h, b);
   const surf = surfaceAt(h, b.x, b.z),
-    floor = ground(h, b.x, b.z);
+    over = field(h, h.d, b.x, b.z) < 0,
+    floor = over ? h.land(b.x, b.z) : ground(h, b.x, b.z);
   let v = Math.hypot(b.vx, b.vz);
-  if (b.y > floor + 0.012) {
+  if (b.air || b.y > floor + 0.012) {
     b.air = true;
     b.vy -= 9.8 * STEP;
     b.y += b.vy * STEP;
     if (b.y <= floor) {
       b.y = floor;
+      if (over) {
+        b.out = true;
+        b.away = 0;
+        return;
+      }
       if (b.vy < -0.5) {
         b.hit = Math.max(b.hit, -b.vy * 0.5);
         b.vy *= -0.32;
-        b.y += 0.013;
-        b.vx *= 0.8;
-        b.vz *= 0.8;
+        b.y += 0.0005;
+        b.vx *= 0.9;
+        b.vz *= 0.9;
       } else {
         b.vy = 0;
         b.air = false;
@@ -118,6 +177,26 @@ function step(h, b, t) {
     b.y = floor;
     let ax = 0,
       az = 0;
+    if (h.lift) {
+      const s = field(h, h.s, b.x, b.z),
+        steep = steepAt(h.lift, s),
+        g = slope((x, z) => field(h, h.s, x, z), b.x, b.z, 0.03),
+        l = Math.hypot(...g) || 1,
+        rise = steep * ((b.vx * g[0] + b.vz * g[1]) / l);
+      // Over the top of a ramp, the ball keeps the upward speed the ramp gave it
+      if (b.rise > 0.15 && rise < b.rise - 0.15) {
+        b.air = true;
+        b.vy = b.rise;
+        b.y += b.vy * STEP;
+        b.rise = 0;
+        b.x += b.vx * STEP;
+        b.z += b.vz * STEP;
+        return;
+      }
+      b.rise = rise;
+      ax -= (7 * steep * g[0]) / l;
+      az -= (7 * steep * g[1]) / l;
+    }
     if (surf === 3) {
       const g = slope((x, z) => bump(h, x, z), b.x, b.z);
       ax -= 7 * g[0];
@@ -161,11 +240,12 @@ function step(h, b, t) {
     b.vx += ax * STEP - b.vx * drag;
     b.vz += az * STEP - b.vz * drag;
     v = Math.hypot(b.vx, b.vz);
-    if (c < CUP * 0.92 && b.y < 0.05) {
+    if (c < CUP * 0.92) {
       // How far off centre is it, and is it slow enough to drop from there? Fast or glancing putts lip out.
       const miss = Math.abs(b.vx * cz - b.vz * cx) / (v || 1);
       if (v < 0.3 || v < 1.5 * Math.sqrt(Math.max(0, 1 - (miss / CUP) ** 2))) {
         b.in = true;
+        b.cup = floor;
         b.moving = false;
         return;
       }
@@ -175,7 +255,27 @@ function step(h, b, t) {
   }
   b.x += b.vx * STEP;
   b.z += b.vz * STEP;
+  if (h.lift) {
+    // The upright end of a jump is a wall to a ball coming back the other way
+    const g = slope((x, z) => field(h, h.s, x, z), b.x, b.z, 0.03),
+      l = Math.hypot(...g) || 1,
+      way = b.vx * g[0] + b.vz * g[1] < 0 ? -1 : 1;
+    if (liftAt(h.lift, field(h, h.s, b.x, b.z) + way * BALL) - b.y > 0.025) {
+      b.x -= b.vx * STEP;
+      b.z -= b.vz * STEP;
+      bounce(b, (-way * g[0]) / l, (-way * g[1]) / l, 0.001, 0.5);
+    }
+  }
   const e = field(h, h.d, b.x, b.z);
+  // Flying higher than the rails, and higher than any furniture behind them
+  if (b.air && e < BALL && b.y > railTop(h, b.x, b.z)) {
+    const g = slope((x, z) => field(h, h.d, x, z), b.x, b.z, 0.03),
+      l = Math.hypot(...g) || 1;
+    if (h.land(b.x - (g[0] / l) * 0.05, b.z - (g[1] / l) * 0.05) < b.y) {
+      b.age += STEP;
+      return;
+    }
+  }
   if (e < BALL) {
     const g = slope((x, z) => field(h, h.d, x, z), b.x, b.z, 0.03),
       l = Math.hypot(...g) || 1;
@@ -306,4 +406,9 @@ export function wake(h, b, t) {
         });
     }
   }
+}
+// Out of bounds: back to where the putt was played from
+export function rescue(h, b) {
+  [b.x, b.z] = b.from;
+  Object.assign(b, { y: ground(h, b.x, b.z), out: false, air: false, vx: 0, vz: 0, vy: 0, moving: false });
 }

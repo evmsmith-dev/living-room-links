@@ -434,11 +434,31 @@ export function showHole(h, R) {
     const lay = (f, flat) => {
       for (const t of outline(h, f).tris)
         for (const p of t) {
-          pos[s].push(p.x, (flat ?? 0) + (flat === undefined ? ground(h, p.x, p.z) : bump(h, p.x, p.z)) + LIFT, p.z);
+          pos[s].push(
+            p.x,
+            (typeof flat === 'function' ? flat(p.x, p.z) : (flat ?? 0)) +
+              (flat === undefined ? ground(h, p.x, p.z) : bump(h, p.x, p.z)) +
+              LIFT,
+            p.z,
+          );
           const along = field(h, h.s, p.x, p.z);
           uv[s].push((s === 2 ? p.x + p.z : p.x) / 0.55, (s === 2 || s === 3 ? along : p.z) / 0.55);
         }
     };
+    if (h.lift) {
+      // Ramps: one piece for each part, cut exactly where the slope changes
+      for (let k = 1; k < h.lift.length; k++) {
+        const [a, ha] = h.lift[k - 1],
+          [b, hb] = h.lift[k];
+        if (b <= a) continue;
+        const last = k === h.lift.length - 1;
+        lay(
+          shape.map((v, q) => Math.min(v, k > 1 ? h.s[q] - a : 9, last ? 9 : b - h.s[q])),
+          (x, z) => ha + ((hb - ha) * Math.max(0, Math.min(b - a, field(h, h.s, x, z) - a))) / (b - a),
+        );
+      }
+      continue;
+    }
     if (!h.stairs) {
       lay(shape);
       continue;
@@ -453,6 +473,36 @@ export function showHole(h, R) {
       lay(part, k * rise);
     }
   }
+  // the drop at the end of a jump
+  if (h.lift)
+    for (let k = 1; k < h.lift.length; k++) {
+      const [a, ha] = h.lift[k - 1],
+        [b, hb] = h.lift[k];
+      if (b > a) continue;
+      const i = h.along.findIndex((v) => v >= b),
+        p = h.path[i],
+        q = h.path[i - 1],
+        l = Math.hypot(p[0] - q[0], p[1] - q[1]),
+        f = (b - h.along[i - 1]) / l,
+        d = [(p[0] - q[0]) / l, (p[1] - q[1]) / l],
+        m = [q[0] + (p[0] - q[0]) * f, q[1] + (p[1] - q[1]) * f];
+      for (let v = -0.5; v < 0.5; v += 0.02) {
+        const c = (e) => [m[0] - d[1] * e, m[1] + d[0] * e];
+        if (field(h, h.d, ...c(v + 0.01)) <= 0) continue;
+        for (const [e, y] of [
+          [v, hb],
+          [v + 0.02, hb],
+          [v + 0.02, ha],
+          [v, hb],
+          [v + 0.02, ha],
+          [v, ha],
+        ]) {
+          const g = c(e);
+          pos[h.theme].push(g[0], y + LIFT, g[1]);
+          uv[h.theme].push(e / 0.55, y / 0.55);
+        }
+      }
+    }
   // and an upright piece on the front of each step
   if (h.stairs)
     for (let k = 0; k < h.stairs.steps; k++) {
@@ -525,7 +575,9 @@ export function showHole(h, R) {
     const lo = Math.min(u.y, v.y) - 0.002;
     quad([u.x, lo, u.z], [v.x, lo, v.z], [v.x, v.y + top, v.z], [u.x, u.y + top, u.z]);
     quad([u.x, u.y + top, u.z], [v.x, v.y + top, v.z], [v.ox, v.y + top, v.oz], [u.ox, u.y + top, u.oz]);
-    quad([u.ox, u.y + top, u.oz], [v.ox, v.y + top, v.oz], [v.ox, lo, v.oz], [u.ox, lo, u.oz]);
+    // a ramp's sides reach down to the floor
+    const down = h.lift ? 0 : lo;
+    quad([u.ox, u.y + top, u.oz], [v.ox, v.y + top, v.oz], [v.ox, down, v.oz], [u.ox, down, u.oz]);
     // plant something every so often
     run += Math.hypot(a.x - b.x, a.z - b.z);
     if (run > 0.16) {
@@ -541,6 +593,7 @@ export function showHole(h, R) {
         }
         if (
           y > 0.1 &&
+          !(h.lift && ground(h, mx, mz) > 0.02) &&
           !(h.stairs && onStairs(h.stairs, mx, mz)[0] > -0.1) &&
           !(h.plat && field(h, h.plat, mx, mz) > -0.12)
         ) {
@@ -614,8 +667,8 @@ export function showHole(h, R) {
   pole.castShadow = sheet.castShadow = true;
   flag.position.set(h.cup[0], cupY, h.cup[1]);
   group.add(pit, base, rim, flag);
-  if (roomGroup) {
-    // A practice floor is solid, so paint the cup's shadow just above it
+  if (roomGroup || cupY > 0.05) {
+    // A practice floor or a couch is solid, so paint the cup's shadow just above it
     const dark = new THREE.Mesh(new THREE.CircleGeometry(CUP, 28), new THREE.MeshBasicMaterial({ color: '#1b2130' }));
     dark.rotation.x = -Math.PI / 2;
     dark.position.set(h.cup[0], cupY - 0.002, h.cup[1]);
@@ -974,7 +1027,7 @@ export function drawBall(b, show, playing, eyeWorld) {
   if (d > 1e-5 && d < 0.3)
     ballMesh.quaternion.premultiply(spin.setFromAxisAngle(axis.set(dz / d, 0, -dx / d), d / BALL));
   last = [b.x, b.z];
-  const y = b.in ? -0.06 : b.y + LIFT + BALL;
+  const y = b.in ? (b.cup || 0) - 0.06 : b.y + LIFT + BALL;
   ballMesh.position.set(b.x, b.in ? ballMesh.position.y + (y - ballMesh.position.y) * 0.25 : y, b.z);
   halo.visible = show && playing && !b.moving;
   halo.position.set(b.x, b.y + LIFT + 0.003, b.z);
@@ -1089,6 +1142,16 @@ for (const m of [dot, post, blocks]) {
   root.add(m);
 }
 blocks.renderOrder = -10;
+const rings = Array.from({ length: 6 }, () => {
+  const m = new THREE.Mesh(
+    new THREE.RingGeometry(0.13, 0.165, 32).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ color: '#ff5a3c', depthTest: false }),
+  );
+  m.visible = false;
+  m.renderOrder = 8;
+  root.add(m);
+  return m;
+});
 export const reticle = new THREE.Mesh(
   new THREE.RingGeometry(0.1, 0.13, 40).rotateX(-Math.PI / 2),
   new THREE.MeshBasicMaterial({ color: '#ffd23f' }),
@@ -1097,6 +1160,12 @@ reticle.visible = false;
 scene.add(reticle);
 export function showScan(map) {
   dot.visible = post.visible = !!map;
+  // things the player tapped
+  rings.forEach((m, i) => {
+    const p = map?.marks[i];
+    m.visible = !!p;
+    if (p) m.position.set(p[0], 0.05, p[1]);
+  });
   if (!map) return;
   let a = 0,
     b = 0;
@@ -1218,8 +1287,8 @@ export function updateWorld(dt, t, b) {
     p.needsUpdate = true;
   }
   // The flag lifts out of the way as the ball arrives
-  const near = b && Math.hypot(b.x - h.cup[0], b.z - h.cup[1]) < 0.35 && b.y < 0.1;
-  flag.position.y += ((near ? 0.3 : 0) + LIFT + bump(h, ...h.cup) - flag.position.y) * Math.min(1, dt * 7);
+  const near = b && Math.hypot(b.x - h.cup[0], b.z - h.cup[1]) < 0.35 && b.y < ground(h, ...h.cup) + 0.1;
+  flag.position.y += ((near ? 0.3 : 0) + LIFT + ground(h, ...h.cup) - flag.position.y) * Math.min(1, dt * 7);
   rim.material.emissiveIntensity = 0.25 + k * (0.8 + 0.4 * Math.sin(t * 3));
   // At night, fireflies fly the best line to the cup
   flies.material.opacity = k;
