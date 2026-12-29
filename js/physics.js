@@ -115,11 +115,19 @@ export function newBall(h) {
     top: h.power || TOP,
     over: false, // crossing the cup
     popped: 0, // crossed the cup on this putt without dropping
+    kicks: 0,
+    walls: 0,
+    wallAt: -1,
+    fly: 0,
+    flew: 0,
+    tubed: false,
     from: [x, z],
   };
 }
 export function putt(b, dx, dz, power) {
-  b.kicks = 0;
+  b.kicks = b.walls = b.fly = b.flew = 0; // what happens on this putt, for trick shots
+  b.wallAt = -1;
+  b.tubed = false;
   b.tube = null;
   const v = 0.35 + Math.min(1, power) ** 1.25 * ((b.top || TOP) - 0.35);
   Object.assign(b, {
@@ -150,6 +158,11 @@ function bounce(b, nx, nz, back, keep) {
   b.x += nx * back;
   b.z += nz * back;
   b.hit = Math.max(b.hit, -v);
+  // a real bounce, and not just rolling along the rail
+  if (v < -0.2 && b.age - b.wallAt > 0.08) {
+    b.walls++;
+    b.wallAt = b.age;
+  }
   return -v;
 }
 function capsule(b, ax, az, bx, bz, r, keep) {
@@ -276,6 +289,8 @@ function settle(h, b) {
 }
 function step(h, b, t) {
   if (b.out) return stray(h, b);
+  b.fly = b.air ? b.fly + STEP : 0;
+  b.flew = Math.max(b.flew, b.fly);
   if (b.tube) {
     // rolling along inside
     b.tube.left -= STEP;
@@ -514,7 +529,7 @@ function step(h, b, t) {
         if (f > 0.02 && f < 0.11 && side < TUBE * 0.7 && b.vx * o.dir[0] + b.vz * o.dir[1] > 0.02) {
           b.tube = { o, left: 0.35 + o.long * 0.45 };
           b.vx = b.vz = 0;
-          b.pop = true;
+          b.pop = b.tubed = true;
           return;
         }
         for (const s of ends(o)) capsule(b, ...s, 0.006, 0.4);

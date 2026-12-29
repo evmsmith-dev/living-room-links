@@ -99,6 +99,14 @@
             <div class="count"><b id="strokes">0</b><small id="strokeWord">putts</small></div>
           </div>
           <ol id="dots" aria-hidden="true"></ol>
+          <p id="trick" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="M12 3.200l2.700 5.600 6.100.8-4.500 4.200 1.200 6.100L12 16.900l-5.500 3 1.200-6.100-4.500-4.200 6.100-.8z"
+              />
+            </svg>
+            <span></span>
+          </p>
         </header>
         <nav aria-label="Game controls">
           <button class="round" id="change"></button>
@@ -117,6 +125,11 @@
           </div>
           <button class="go" id="playThis" hidden>Play this</button>
           <button class="plain" id="skip" hidden>Skip hole</button>
+          <button class="plain" id="swap" hidden>Swap this hole</button>
+        </div>
+        <div id="replay" hidden>
+          <b>Hole in one, once more</b>
+          <button class="plain" id="replaySkip">Skip replay</button>
         </div>
       </section>
 

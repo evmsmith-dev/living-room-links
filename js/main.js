@@ -9,6 +9,7 @@ import { ROOMS, copyRoom, mapRoom } from './rooms.js';
 import { newBall, putt, roll, rollAll, foresee, rattle, wake, rescue } from './physics.js';
 import * as W from './world.js';
 import { canAR, startAR } from './ar.js';
+import { trickText, didTrick } from './tricks.js';
 import * as sound from './sound.js';
 import { startUpdates } from './updates.js';
 import './install.js';
@@ -90,7 +91,7 @@ async function design(quiet) {
     got = { holes: [] };
   }
   if (!got) return null;
-  if (got.holes.length) Object.assign(S, got);
+  if (got.holes.length) Object.assign(S, got, { turned: [] });
   busy();
   return got.holes.length;
 }
@@ -109,6 +110,8 @@ function startHole(i) {
   S.at = Math.min(i, S.holes.length - 1);
   const h = S.holes[S.at];
   S.strokes = 0;
+  S.star = S.starNow = false;
+  S.tape = [];
   S.aim = null;
   S.keys.on = false;
   S.ball = newBall(h);
@@ -135,8 +138,95 @@ function startHole(i) {
   $('skip').hidden = true;
   score();
   teach();
+  showTrick();
   if (S.party) dealHole(h);
   else welcome();
+}
+// ---- Swapping a hole ----
+// Anyone can turn a hole down until the first putt on it
+const canSwap = () =>
+  S.phase === 'aim' && !S.aim && !S.strokes && !S.ball.moving && (!S.party || S.party.seats.every((q) => !q.strokes));
+$('swap').onclick = async () => {
+  if (!canSwap()) return;
+  const at = S.at,
+    holes = S.holes;
+  S.phase = 'build';
+  screen('');
+  busy('Finding a different hole…');
+  let h = null;
+  try {
+    h = await builder.swap(map, S.R, { seed: S.seed, level: S.level, holes, avoid: S.turned });
+  } catch (e) {
+    console.error(e);
+  }
+  if (S.phase !== 'build' || S.holes !== holes) return; // they left while it was looking
+  busy();
+  if (!h) {
+    S.phase = 'aim';
+    screen('play');
+    tip(`There isn’t another good hole here.${S.eyes ? ' Scan more floor to make room for one.' : ''}`);
+    return;
+  }
+  S.turned.push(holes[at]);
+  h.number = at + 1;
+  S.holes = holes.map((q, i) => (i === at ? h : q));
+  startHole(at);
+};
+// ---- Trick shots ----
+function showTrick() {
+  const k = S.holes[S.at].trick;
+  $('trick').hidden = !k;
+  if (!k) return;
+  $('trick').className = S.star ? 'won' : '';
+  $('trick').lastElementChild.textContent = S.star ? 'Trick shot done!' : `Trick: ${trickText(k)}`;
+}
+// Once the ball stops. Each player can win the star once on each hole.
+function checkTrick(h, b) {
+  S.starNow = !S.star && !!h.trick && didTrick(h, b, h.trick);
+  if (!S.starNow) return;
+  S.star = true;
+  if (S.party) {
+    S.party.seats[me()].star = true;
+    S.party.stats[me()].tricks++;
+  }
+  showTrick();
+  [4, 9, 16].forEach((n, i) => setTimeout(() => sound.blip(n), i * 90));
+}
+// ---- Hole in one, once more ----
+// Every putt is recorded as it rolls. This plays it back, slowly at the end, with moving parts where they were.
+function replay(then) {
+  const tape = S.tape,
+    fell = tape.find((q) => q.in)?.t;
+  if (W.calm || tape.length < 8 || !fell) return then();
+  S.phase = 'replay';
+  S.show = { tape, fell, then, i: 0, t: Math.max(tape[0].t, fell - 5), b: { ...S.ball, ...tape[0], moving: true } };
+  cam.want = null;
+  $('play').classList.add('replaying');
+  $('replay').hidden = false;
+}
+function endReplay() {
+  if (S.phase !== 'replay') return;
+  S.phase = 'done';
+  S.show.then();
+}
+$('replaySkip').onclick = endReplay;
+function runReplay(dt) {
+  const P = S.show,
+    left = P.fell - P.t;
+  P.t += dt * (left > 1.2 ? 0.9 : left > 0 ? 0.35 : 0.6);
+  while (P.i < P.tape.length - 2 && P.tape[P.i + 1].t <= P.t) P.i++;
+  const a = P.tape[P.i],
+    z = P.tape[P.i + 1],
+    k = Math.max(0, Math.min(1, (P.t - a.t) / (z.t - a.t || 1))),
+    // coming out of a tube is a jump, so there's nothing to blend
+    f = a.tube || z.tube ? 0 : k;
+  if (z.in && !P.b.in) {
+    sound.drop();
+    W.cheer(S.holes[S.at].cup, S.ball.cup || 0, 0.6);
+  }
+  Object.assign(P.b, { x: a.x + (z.x - a.x) * f, y: a.y + (z.y - a.y) * f, z: a.z + (z.z - a.z) * f });
+  Object.assign(P.b, { in: P.b.in || z.in, over: a.over, tube: a.tube });
+  if (P.t >= P.tape.at(-1).t) endReplay();
 }
 function welcome() {
   const h = S.holes[S.at];
@@ -175,6 +265,8 @@ function passPhone(word = 'Pass to') {
   S.aim = null;
   S.ball = seat.ball;
   S.strokes = seat.strokes;
+  S.star = !!seat.star;
+  showTrick();
   score();
   W.aimArrow(S.ball, null);
   W.ballColor(COLORS[p.color].c);
@@ -473,6 +565,7 @@ $('solo').onclick = () => {
   crew.on = false;
   drawWho();
 };
+const noStats = () => ({ aces: 0, air: 0, lost: 0, bumps: 0, tricks: 0 });
 function gather() {
   S.party = crew.on
     ? {
@@ -481,7 +574,7 @@ function gather() {
         order: null,
         seats: [],
         turn: 0,
-        stats: crew.people.map(() => ({ aces: 0, air: 0, lost: 0, bumps: 0 })),
+        stats: crew.people.map(noStats),
       }
     : null;
   if (!S.party) {
@@ -960,8 +1053,11 @@ $('faults').onclick = async (e) => {
       count: S.count,
       level: S.level,
       hole: playing ? S.at + 1 : null,
-      holes: playing ? S.holes.map((q) => ({ name: q.name, kind: q.kind, tee: q.tee, cup: q.cup })) : [],
+      holes: playing
+        ? S.holes.map((q) => ({ name: q.name, kind: q.kind, tee: q.tee, cup: q.cup, trick: q.trick }))
+        : [],
       found: (playing ? S.R.found : S.found).map(({ kind, c, h, sure }) => ({ kind, c, h, sure })),
+      swapped: playing ? S.turned.map((q) => q.name) : [],
       ball: playing ? { at: [b.x, b.y, b.z], putt: S.putted || null, strokes: S.strokes, on: h.name } : null,
       floorAt: W.root.position.toArray(),
     });
@@ -1247,6 +1343,7 @@ function hit() {
   }
   S.strokes++;
   score();
+  S.tape = [];
   S.phase = 'roll';
   sound.click(power);
   tip('');
@@ -1412,8 +1509,7 @@ $('next').onclick = () => {
 };
 $('again').onclick = () => {
   S.scores = [];
-  if (S.party)
-    Object.assign(S.party, { order: null, stats: S.party.players.map(() => ({ aces: 0, air: 0, lost: 0, bumps: 0 })) });
+  if (S.party) Object.assign(S.party, { order: null, stats: S.party.players.map(noStats) });
   startHole(0);
 };
 $('home').onclick = leave;
@@ -1436,7 +1532,7 @@ function celebrate(h) {
   sound.drop();
   sound.fanfare(how);
   setTimeout(() => W.cheer(h.cup, S.ball.cup || 0, { ace: 1, under: 0.75, par: 0.45, over: 0.2 }[how]), 430);
-  banner('', RESULT(S.strokes, n), '');
+  banner('', RESULT(S.strokes, n), S.starNow ? 'Trick shot! ★' : '');
 }
 function finish(skipped) {
   const h = S.holes[S.at],
@@ -1449,10 +1545,11 @@ function finish(skipped) {
     if (S.strokes === 1) P.stats[me()].aces++;
     S.phase = 'done';
     celebrate(h);
-    setTimeout(partyNext, 2300);
+    if (S.strokes === 1) setTimeout(() => S.phase === 'done' && replay(partyNext), 2000);
+    else setTimeout(partyNext, 2300);
     return;
   }
-  S.scores.push({ name: h.name, par: h.par, strokes: S.strokes });
+  S.scores.push({ name: h.name, par: h.par, strokes: S.strokes, trick: h.trick ? (S.star ? 1 : 0) : null });
   // so closing the game doesn't lose the round
   if (S.scores.length < S.holes.length)
     keepRound({
@@ -1471,18 +1568,15 @@ function finish(skipped) {
   $('doneTitle').textContent = skipped ? 'On to the next one' : RESULT(S.strokes, n);
   $('doneText').textContent = skipped
     ? `Scored as ${S.strokes}.`
-    : `${S.strokes} ${S.strokes === 1 ? 'putt' : 'putts'} on a par ${h.par}.`;
+    : `${S.strokes} ${S.strokes === 1 ? 'putt' : 'putts'} on a par ${h.par}${S.star ? ', and a star for the trick shot' : ''}.`;
   const plus = S.scores.reduce((a, s) => a + s.strokes - s.par, 0),
     so = versusPar(plus);
   $('soFar').textContent = S.scores.length > 1 ? `${so[0].toUpperCase()}${so.slice(1)} so far` : '';
   $('doneList').hidden = true;
   $('next').textContent = S.scores.length >= S.holes.length ? 'See the scorecard' : 'Next hole';
-  setTimeout(
-    () => {
-      if (S.phase === 'done') screen('done');
-    },
-    skipped ? 0 : 2100,
-  );
+  const on = () => S.phase === 'done' && screen('done');
+  if (!skipped && S.strokes === 1) setTimeout(() => S.phase === 'done' && replay(on), 2000);
+  else setTimeout(on, skipped ? 0 : 2100);
 }
 function card() {
   S.phase = 'card';
@@ -1507,26 +1601,30 @@ function card() {
       : better
         ? `A new best for ${set}! It was ${versusPar(old)}.`
         : `Your best for ${set} is ${versusPar(old)}.`;
+  const tricks = S.scores.filter((s) => s.trick != null),
+    won = tricks.filter((s) => s.trick).length;
+  if (won) $('bestNote').textContent += ` Trick shots: ${won} of ${tricks.length}.`;
   $('rows').replaceChildren(
-    ...[...S.scores.map((s, i) => [i + 1, s.name, s.par, s.strokes]), ['', 'Total', sum('par'), sum('strokes')]].map(
-      (r, i, all) => {
-        const tr = document.createElement('tr');
-        if (i === all.length - 1) tr.className = 'total';
-        tr.append(
-          ...r.map((c, k) => {
-            const td = document.createElement('td');
-            if (k === 3 && i < all.length - 1) {
-              const mark = document.createElement('i');
-              mark.textContent = c;
-              mark.className = c < r[2] ? 'under' : c > r[2] ? 'over' : '';
-              td.append(mark);
-            } else td.textContent = c;
-            return td;
-          }),
-        );
-        return tr;
-      },
-    ),
+    ...[
+      ...S.scores.map((s, i) => [i + 1, s.name + (s.trick ? ' ★' : ''), s.par, s.strokes]),
+      ['', 'Total', sum('par'), sum('strokes')],
+    ].map((r, i, all) => {
+      const tr = document.createElement('tr');
+      if (i === all.length - 1) tr.className = 'total';
+      tr.append(
+        ...r.map((c, k) => {
+          const td = document.createElement('td');
+          if (k === 3 && i < all.length - 1) {
+            const mark = document.createElement('i');
+            mark.textContent = c;
+            mark.className = c < r[2] ? 'under' : c > r[2] ? 'over' : '';
+            td.append(mark);
+          } else td.textContent = c;
+          return td;
+        }),
+      );
+      return tr;
+    }),
   );
   screen('card');
 }
@@ -1554,19 +1652,24 @@ let before = 0;
 function placeCamera(dt) {
   const mv = S.phase === 'move' || S.phase === 'build', // stand back and see the whole room
     menuing = S.phase === 'menu',
+    again = S.phase === 'replay',
     h = S.holes[S.at];
   if (menuing && h) {
     if (!W.calm) cam.az += dt * 0.08;
     cam.el = 0.72;
     cam.to.set((h.tee[0] + h.cup[0]) / 2, 0.1, (h.tee[1] + h.cup[1]) / 2);
   } else if (mv) cam.to.set(0, 0, 0);
-  else if (S.ball && S.phase !== 'build') cam.to.set(S.ball.x, S.ball.y, S.ball.z);
+  else if (again) {
+    // low, and circling slowly
+    cam.to.set(S.show.b.x, S.show.b.y, S.show.b.z);
+    cam.az += dt * 0.22;
+  } else if (S.ball && S.phase !== 'build') cam.to.set(S.ball.x, S.ball.y, S.ball.z);
   if (cam.want != null && !menuing) {
     cam.az += Math.atan2(Math.sin(cam.want - cam.az), Math.cos(cam.want - cam.az)) * Math.min(1, dt * 4);
   }
   const tall = Math.max(1, 0.75 / W.camera.aspect),
-    dist = mv ? 7.6 * tall : menuing ? 3.9 * tall : S.phase === 'done' ? 1.05 : 1.55 * tall + 0.4,
-    el = mv ? 1.15 : S.phase === 'done' ? 0.62 : cam.el;
+    dist = mv ? 7.6 * tall : menuing ? 3.9 * tall : again ? 1.15 : S.phase === 'done' ? 1.05 : 1.55 * tall + 0.4,
+    el = mv ? 1.15 : again ? 0.42 : S.phase === 'done' ? 0.62 : cam.el;
   cam.now.lerp(cam.to, Math.min(1, dt * 6));
   cam.d = (cam.d ?? dist) + (dist - (cam.d ?? dist)) * Math.min(1, dt * 4);
   cam.e = (cam.e ?? el) + (el - (cam.e ?? el)) * Math.min(1, dt * 7);
@@ -1611,10 +1714,11 @@ function findBall(show) {
   el.style.transform = `translate(${w / 2 + Math.cos(a) * k}px, ${h / 2 + Math.sin(a) * k}px)`;
   el.style.setProperty('--turn', `${a}rad`);
 }
+const frameOf = (b, t) => ({ t, x: b.x, y: b.y, z: b.z, in: b.in, over: b.over, tube: b.tube });
 export function tick(ms, frame) {
   const t = ms / 1000,
     dt = Math.min(0.06, t - before || 0),
-    lively = ['aim', 'roll', 'move'].includes(S.phase);
+    lively = ['aim', 'roll', 'move', 'replay'].includes(S.phase);
   // A practice room needs no more than 60 pictures a second, and a menu only 30. AR sets its own pace.
   if (!S.eyes && before && dt < (lively ? 0.014 : 0.03)) return;
   const shownAt = before;
@@ -1632,7 +1736,7 @@ export function tick(ms, frame) {
     }
   } else if (!S.eyes) {
     placeCamera(Math.min(0.5, t - shownAt || 0)); // real time, so it arrives as fast on a slow phone
-    W.clearView(W.ballMesh.position, S.phase === 'aim' || S.phase === 'roll');
+    W.clearView(W.ballMesh.position, ['aim', 'roll', 'replay'].includes(S.phase));
   }
   const b = S.ball,
     h = S.holes[S.at];
@@ -1668,6 +1772,7 @@ export function tick(ms, frame) {
           ball.hitReal = false;
         }
       } else roll(h, b, dt * S.pace, t);
+      S.tape.push(frameOf(b, t));
       sound.rolling(b.moving && !b.air && !b.over && !b.tube ? v : 0, surfaceAt(h, b.x, b.z));
       // the longest flight wins a prize at the end of a party
       S.flight = b.air ? (S.flight || 0) + dt * S.pace : 0;
@@ -1686,6 +1791,7 @@ export function tick(ms, frame) {
     if (S.phase === 'roll' && !balls.some((q) => q.moving)) {
       sound.rolling(0, 0);
       const news = bumped();
+      checkTrick(h, b);
       if (b.in) finish();
       else {
         const lost = b.out;
@@ -1707,9 +1813,14 @@ export function tick(ms, frame) {
             missed > 0.3 ? 'Too fast! It popped out of the cup.' : 'So close! It ran over the edge of the cup.',
             3500,
           );
+        else if (S.starNow) tip('Trick shot! You won the star.', 4000);
+        else if (h.trick?.id === 'air' && !S.star && b.flew > 0.1 && !lost && !news)
+          tip(`You flew for ${b.flew.toFixed(1)} seconds. The trick needs ${h.trick.need}.`, 4000);
       }
     }
   }
+  // a little more, so the replay shows it dropping
+  if (S.phase === 'done' && b?.in && S.tape.length && t - S.tape.find((q) => q.in)?.t < 0.5) S.tape.push(frameOf(b, t));
   const fallen = S.party ? others().filter((q) => q.ball.in) : [];
   for (const q of b?.in ? [b, ...fallen.map((f) => f.ball)] : fallen.map((f) => f.ball)) {
     rattle(h, q, dt);
@@ -1720,22 +1831,29 @@ export function tick(ms, frame) {
     q.tap = 0;
   }
   if (fallen.length) waitingBalls();
-  W.updateWorld(dt, t, S.phase === 'menu' ? null : b);
+  if (S.phase === 'replay') runReplay(dt);
+  const again = S.phase === 'replay';
+  if (!again && !$('replay').hidden) {
+    $('replay').hidden = true;
+    $('play').classList.remove('replaying');
+  }
+  if ($('swap').hidden === canSwap()) $('swap').hidden = !canSwap();
+  W.updateWorld(dt, again ? S.show.t : t, S.phase === 'menu' ? null : again ? S.show.b : b);
   if (b) {
     eyeCam().getWorldPosition(eye);
-    W.drawBall(b, !['find', 'scan', 'move', 'build'].includes(S.phase), S.phase === 'aim', eye);
+    W.drawBall(again ? S.show.b : b, !['find', 'scan', 'move', 'build'].includes(S.phase), S.phase === 'aim', eye);
   }
   const playing = S.phase === 'aim' || S.phase === 'roll';
   if (S.eyes && playing) W.keepInSight(eye, b, h, t);
   // Only speak up if tracking stays lost for a moment
   S.lostAt = S.eyes?.lost && S.phase !== 'find' ? S.lostAt || t : 0;
   $('lost').hidden = !(S.lostAt && t - S.lostAt > 0.7);
-  findBall(playing && $('lost').hidden);
+  findBall((playing || again) && $('lost').hidden);
   aimLine(t);
   powerBar();
   demo(t);
-  sound.music(playing || ['done', 'pass', 'wait'].includes(S.phase));
-  W.shadows(S.phase === 'roll' || S.phase === 'move');
+  sound.music(playing || ['done', 'pass', 'wait', 'replay'].includes(S.phase));
+  W.shadows(S.phase === 'roll' || S.phase === 'move' || again);
   W.renderer.render(W.scene, W.camera);
 }
 // Phones sometimes take the graphics away when memory runs low. Rebuild the hole when they come back.

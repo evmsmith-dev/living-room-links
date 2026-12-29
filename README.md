@@ -57,6 +57,10 @@ Rolling, drops and steps follow real gravity and friction. Hitting a rail costs 
 
 Choose **Easy**, **Normal** or **Tricky** on the start screen. Easy has wider lanes, bigger cups and less in the way. Tricky has narrower lanes, more hidden cups and extra walls. On Easy, a dotted line shows where the ball will roll and bounce for the first second or so. It turns yellow when the putt would go in.
 
+Most holes have a **trick shot**, such as bouncing in off a wall. Doing it wins a star, which doesn't change your score. The game only offers a trick that a simulated putt has managed on that hole. A hole in one is shown again in slow motion.
+
+If you don't like a hole, tap **Swap this hole** before the first putt.
+
 If you close the game partway through a solo round, **Carry on** picks it up for the next day. In your own room you scan again, and get new holes for the rest. The game also remembers your best solo score for each level and number of holes.
 
 Pull back and let go to putt. On a keyboard, aim with the arrow keys and putt with Space.
@@ -116,6 +120,8 @@ Every change to `main` runs the tests. The site updates only if they pass. In th
 - `js/rooms.js`: the practice rooms
 - `js/world.js`: everything drawn in 3D
 - `js/guide.js`: finds unscanned floor and counts the holes that fit
+- `js/swap.js`: finds a different hole for the same room
+- `js/tricks.js`: trick shots, and trying them out
 - `js/round.js`: remembers an unfinished round and best scores
 - `js/party.js`: turn order, scores and prizes for a party
 - `js/main.js`: the flow of a game

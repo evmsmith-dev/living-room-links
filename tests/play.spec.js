@@ -539,7 +539,13 @@ test('while scanning, arrows and a hole count show what is still missing', async
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/guide1.png` });
   // Look at the ceiling, where no arrow can show: a sign says which way to turn
   await page.evaluate(() => window.phone.stand(-1.6, 1.2, -1.7, 1.4, 2.6));
-  await expect(page.locator('#way')).toBeVisible({ timeout: 10_000 });
+  // unless this random room already has space for all nine, when there's nothing more to find
+  await expect
+    .poll(
+      () => page.evaluate(() => !document.getElementById('way').hidden || window.lab.S.good >= window.lab.S.count),
+      { timeout: 20_000 },
+    )
+    .toBe(true);
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/guide2.png` });
   for (const [x, z] of [
     [-1.3, 1.3],
@@ -557,4 +563,48 @@ test('while scanning, arrows and a hole count show what is still missing', async
   await page.getByRole('button', { name: 'Build my course' }).click();
   await expect(page.locator('#play')).toBeVisible({ timeout: 40_000 });
   await expect(page.locator('#way')).toBeHidden();
+});
+
+test('a hole can be swapped, a trick wins a star, and a hole in one is shown again', async ({ page }) => {
+  test.setTimeout(300_000);
+  await page.goto('/');
+  await page.getByRole('button', { name: '4 holes' }).click();
+  await page.getByRole('button', { name: 'Living room' }).click();
+  await expect(page.locator('#play')).toBeVisible({ timeout: 30_000 });
+  const holes = () => page.evaluate(() => window.lab.S.holes.map((h) => JSON.stringify([h.name, h.tee, h.cup])));
+  const before = await holes();
+  if (process.env.SHOTS) await page.waitForTimeout(3500);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/trick.png` });
+  await page.locator('#swap').click();
+  await expect.poll(async () => (await holes())[0] !== before[0], { timeout: 40_000 }).toBe(true);
+  expect((await holes()).slice(1)).toEqual(before.slice(1));
+  await expect(page.locator('#play')).toBeVisible();
+  await expect(page.locator('#holeNo')).toHaveText('1');
+  // A putt from close by, on a trick that any putt from there wins
+  await page.evaluate(() => {
+    const { S } = window.lab,
+      h = S.holes[0],
+      p = h.path.at(-9);
+    h.trick = { id: 'air', need: 0 };
+    Object.assign(S.ball, { x: p[0], z: p[1] });
+  });
+  await tapIn(page);
+  await expect(page.locator('#swap')).toBeHidden(); // too late to swap now
+  await expect(page.locator('#trick')).toHaveText('Trick shot done!', { timeout: 60_000 });
+  // It may have taken more than one putt, so make sure of the hole in one
+  await page.waitForFunction(() => ['done', 'replay'].includes(window.lab.S.phase), null, { timeout: 60_000 });
+  await expect(page.locator('#replay')).toBeVisible({ timeout: 20_000 });
+  await page.waitForTimeout(1200);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/replay.png` });
+  await expect(page.locator('#done')).toBeHidden();
+  // it ends by itself
+  await expect(page.locator('#done')).toBeVisible({ timeout: 60_000 });
+  await expect(page.locator('#replay')).toBeHidden();
+  await expect(page.locator('#doneText')).toContainText('a star for the trick shot');
+  await page.locator('#next').click();
+  await expect(page.locator('#swap')).toBeVisible();
+  await finishRound(page, 1);
+  await expect(page.locator('#bestNote')).toContainText(/Trick shots: \d of \d/);
+  await expect(page.locator('#rows tr').first()).toContainText('★');
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/stars.png` });
 });

@@ -953,6 +953,61 @@ nav {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
+#trick:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  max-width: calc(100% - 64px); /* clear of the round buttons */
+  margin-top: 10px;
+  padding: 6px 13px 6px 9px;
+  border-radius: 12px;
+  background: #fdfdf8f2;
+  color: var(--ink);
+  font-size: 15px;
+  line-height: 1.25;
+}
+#trick svg {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  color: #6b7394;
+}
+#trick.won {
+  background: var(--ball);
+  font-weight: 700;
+}
+#trick.won svg {
+  color: var(--ink);
+  fill: currentColor;
+}
+#swap {
+  min-height: 44px;
+  font-size: 16px;
+}
+#replay:not([hidden]) {
+  position: absolute;
+  inset: auto 14px 22px;
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  color: var(--chalk);
+  text-shadow: 0 2px 12px #0d1c5a;
+}
+#replay b {
+  font:
+    400 22px/1.1 'Bowlby One',
+    Impact,
+    sans-serif;
+}
+#replay button {
+  pointer-events: auto;
+}
+#play.replaying > nav,
+#play.replaying > .foot,
+#play.replaying #trick {
+  visibility: hidden;
+}
 #intro {
   position: absolute;
   inset: 30% 0 auto;
@@ -1179,5 +1234,29 @@ tr.total td {
   #card.many.crowd {
     gap: 5px;
     padding-block: 12px;
+  }
+}
+/* Hole names stay on one line, star and all */
+#card:not(.many) td:nth-child(2) {
+  white-space: nowrap;
+}
+@media (max-width: 385px) {
+  #card:not(.many) td:nth-child(2) {
+    font-size: 16px;
+    letter-spacing: -0.01em;
+  }
+  #card:not(.many) td:nth-child(n + 3),
+  #card:not(.many) th:nth-child(n + 3) {
+    width: 2.6em;
+  }
+}
+@media (max-height: 700px) {
+  #card.many.crowd #awards {
+    font-size: 14px;
+    line-height: 1.25;
+  }
+  #card.many.crowd #awards > * {
+    margin: 0;
+    padding: 0;
   }
 }

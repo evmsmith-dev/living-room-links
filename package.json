@@ -5,7 +5,7 @@
   "scripts": {
     "start": "npx http-server -p 8080 -c-1 .",
     "test": "npm run lint && npm run test:unit && npm run test:play",
-    "test:unit": "node --test tests/course.test.js tests/party.test.js tests/round.test.js",
+    "test:unit": "node --test tests/course.test.js tests/party.test.js tests/round.test.js tests/tricks.test.js",
     "test:play": "npm run stage && playwright test",
     "lint": "eslint . && prettier --check index.html style.css js/*.js sw.js scripts tests",
     "stage": "node scripts/stage.js",

@@ -194,12 +194,19 @@ test('the scorecard fits on one screen', async ({ page }) => {
         S.party = n
           ? {
               players: names.map((name, color) => ({ name, color })),
-              stats: names.map((_, i) => ({ aces: i === 0 ? 2 : 0, air: i === 1 ? 1 : 0, lost: 0, bumps: i })),
+              stats: names.map((_, i) => ({
+                aces: i === 0 ? 2 : 0,
+                air: i === 1 ? 1 : 0,
+                lost: i === 0 ? 1 : 0,
+                bumps: i,
+                tricks: i,
+              })),
             }
           : null;
         S.scores = Array.from({ length: 9 }, (_, i) => ({
           name: 'The Obstacle Course',
           par: 3,
+          trick: 1,
           strokes: n ? names.map((_, k) => 1 + ((i + k) % 5)) : 1 + (i % 5),
         }));
         card();

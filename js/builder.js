@@ -3,15 +3,27 @@ import { RoomMap } from './room-map.js';
 import { designCourse, landOn, usesOf, stairsReady, wishFor, seeded } from './course.js';
 import { gapsIn, goodHoles } from './guide.js';
 import { nameThings, stairsIn } from './found.js';
+import { pickTrick } from './tricks.js';
+import { otherHole } from './swap.js';
 
 // ---- The jobs themselves, which run on either thread ----
 const jobs = {
   design({ map, seed, count, level }, say) {
     const { holes, R } = designCourse(map, seed, count, level, say);
+    if (holes.length) say('Inventing trick shots…');
+    for (const h of holes) h.trick = pickTrick(h, holes, level);
     // functions can't be sent between threads
     for (const h of holes) delete h.land;
     delete R.map;
     return { holes, R };
+  },
+  // One hole to take another's place, or null if the room has nothing else to offer
+  swap({ map, seed, level, holes, avoid }) {
+    const h = otherHole(map, seed, level, holes, avoid);
+    if (!h) return null;
+    h.trick = pickTrick(h, holes, level);
+    delete h.land;
+    return h;
   },
   look({ map, plan }) {
     const R = map.read();
@@ -100,6 +112,14 @@ export async function design(map, options, say) {
   got.R.map = map;
   for (const h of got.holes) h.land = landOn(got.R);
   return got;
+}
+// A different hole for the same room. R is the room the course was designed in.
+export async function swap(map, R, { seed, level, holes, avoid }) {
+  const few = (list) =>
+      list.map(({ kind, feature, tee, cup, trick }) => ({ kind, feature, tee: [...tee], cup: [...cup], trick })),
+    h = await run('swap', { map, seed, level, holes: few(holes), avoid: few(avoid) });
+  if (h) h.land = landOn(R);
+  return h;
 }
 // Names what has been scanned so far, and says what each square could become. Gives null if it's still busy.
 // With a plan it also counts the good holes there's room for, which takes longer.
