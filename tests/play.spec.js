@@ -349,7 +349,14 @@ test('AR: scan a room, play in it, turn the lights off, move a table', async ({ 
     window.phone.room.things[1].z = 0.6;
     window.phone.changeRoom();
   });
+  // The sensor is slow to wake after a round. The old map is still full, but it mustn't be built from yet.
+  await page.evaluate(() => (window.phone.slow = 3000));
+  const already = await page.evaluate(() => window.lab.S.eyes.sense.good);
   await menu(page, 'Scan again');
+  await expect(page.locator('#scan')).toBeVisible();
+  await expect(page.locator('#scanGo')).toBeDisabled();
+  await expect(page.locator('#scanGo')).toBeEnabled({ timeout: 30_000 });
+  expect(await page.evaluate(() => window.lab.S.eyes.sense.good)).toBeGreaterThan(already);
   await lookAround();
   await page.getByRole('button', { name: 'Build my course' }).click();
   await expect(page.locator('#play')).toBeVisible({ timeout: 20_000 });

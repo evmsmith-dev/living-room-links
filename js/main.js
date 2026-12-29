@@ -1482,7 +1482,8 @@ function scanning(t) {
           ? `Room for ${n === S.count ? `all ${n}` : `${n} of ${S.count}`} holes`
           : 'Room for short holes only',
   );
-  $('scanGo').disabled = k < 1;
+  // scanning again: the room may have changed, so look before building from the old map
+  $('scanGo').disabled = k < 1 || S.eyes.waking;
   if (performance.now() < S.hintTill) return;
   // say so, or it looks as if the game is ignoring the room
   if (S.eyes.blind) {

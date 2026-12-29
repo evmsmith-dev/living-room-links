@@ -69,6 +69,7 @@ export async function startAR(overlay, onEnd) {
     base: 0,
     night: false,
     floorSet: false,
+    waking: false, // back from a round, and nothing new has been measured yet
     blind: false, // scanning, but the depth sensor has gone quiet
     // for problem reports: how often depth was asked for, came, and had enough in it, and how often it was restarted
     sense: { asked: 0, came: 0, good: 0, restarts: 0, byRay: 0 },
@@ -87,6 +88,7 @@ export async function startAR(overlay, onEnd) {
     ticks = 0,
     resting = false,
     lastGood = 0,
+    misses = 3, // depth readings in a row with nothing in them. A slow phone has long gaps, but no misses.
     lastKick = 0,
     pixels = null;
   const shot = cameraReader(session);
@@ -131,6 +133,8 @@ export async function startAR(overlay, onEnd) {
     if (rest !== resting) {
       resting = rest;
       lastGood = now;
+      misses = 0;
+      eyes.waking = !rest && eyes.depth;
       try {
         if (rest) session.pauseDepthSensing?.();
         else session.resumeDepthSensing?.();
@@ -140,8 +144,9 @@ export async function startAR(overlay, onEnd) {
     }
     // The sensor can go quiet: just after starting, in poor light, or when the phone is held still
     const quiet = sensing && eyes.floorSet && now - lastGood;
-    eyes.blind = quiet > 1500;
-    if (quiet > 4000 && now - lastKick > 6000) {
+    eyes.blind = quiet > 1500 && misses > 2;
+    if (quiet > 6000) eyes.waking = false; // don't keep anyone waiting for good
+    if (quiet > 4000 && misses > 2 && now - lastKick > 6000) {
       lastKick = now;
       eyes.sense.restarts++;
       try {
@@ -180,7 +185,7 @@ export async function startAR(overlay, onEnd) {
           mat.elements[5] > 0.8 && q.transform.position.y < pose.transform.position.y - 0.3
             ? { result: got, matrix: mat }
             : null;
-      if (!sensing || !eyes.floorSet || now - lastGood < 1000) return;
+      if (!sensing || !eyes.floorSet || misses < 3 || now - lastGood < 1000) return;
       // No depth sensor, or nothing from it: each ray paints a small patch
       eyes.sense.byRay++;
       p.setFromMatrixPosition(mat).applyMatrix4(toRoom);
@@ -199,6 +204,7 @@ export async function startAR(overlay, onEnd) {
       depth = frame.getDepthInformation?.(view);
     } catch {}
     eyes.sense.asked++;
+    misses++;
     if (!depth) return;
     eyes.depth = true;
     eyes.sense.came++;
@@ -233,7 +239,9 @@ export async function startAR(overlay, onEnd) {
       }
     if (seen > 60) {
       lastGood = now;
+      misses = 0;
       eyes.sense.good++;
+      eyes.waking = false;
     }
     // Set on a step, a rug or a table by mistake? If there is much more floor lower down, use that and start again.
     if (ticks % 40 === 0) {
