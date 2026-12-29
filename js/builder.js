@@ -7,16 +7,17 @@ import { pickTrick } from './tricks.js';
 import { otherHole } from './swap.js';
 
 // ---- The jobs themselves, which run on either thread ----
+let made = [];
 const jobs = {
   design({ map, seed, count, level }, say) {
     const { holes, R } = designCourse(map, seed, count, level, say);
-    if (holes.length) say('Inventing trick shots…');
-    for (const h of holes) h.trick = pickTrick(h, holes, level);
-    // functions can't be sent between threads
-    for (const h of holes) delete h.land;
+    made = holes; // kept for the tricks, which are worked out later
     delete R.map;
-    return { holes, R };
+    // functions can't be sent between threads
+    return { holes: holes.map((h) => ({ ...h, land: undefined })), R };
   },
+  // others are the round's holes so far, with the tricks they already have
+  trick: ({ at, others, level }) => (made[at] ? pickTrick(made[at], others, level) : null),
   // One hole to take another's place, or null if the room has nothing else to offer
   swap({ map, seed, level, holes, avoid }) {
     const h = otherHole(map, seed, level, holes, avoid);
@@ -44,7 +45,7 @@ const jobs = {
 const inWorker = typeof document === 'undefined' && typeof self !== 'undefined' && !!self.postMessage;
 if (inWorker)
   self.onmessage = ({ data: { id, job, args } }) => {
-    args.map = Object.assign(new RoomMap(), args.map);
+    if (args.map) args.map = Object.assign(new RoomMap(), args.map);
     try {
       self.postMessage({ id, done: jobs[job](args, (text) => self.postMessage({ id, say: text })) });
     } catch (e) {
@@ -113,6 +114,8 @@ export async function design(map, options, say) {
   for (const h of got.holes) h.land = landOn(got.R);
   return got;
 }
+// A trick shot for one hole of the newest course, or null. This runs while people play, so nobody waits for it.
+export const trick = (at, holes, level) => run('trick', { at, level, others: holes.map((h) => ({ trick: h.trick })) });
 // A different hole for the same room. R is the room the course was designed in.
 export async function swap(map, R, { seed, level, holes, avoid }) {
   const few = (list) =>

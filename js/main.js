@@ -141,6 +141,7 @@ function startHole(i) {
   showTrick();
   if (S.party) dealHole(h);
   else welcome();
+  inventTricks();
 }
 // ---- Swapping a hole ----
 // Anyone can turn a hole down until the first putt on it
@@ -164,6 +165,7 @@ $('swap').onclick = async () => {
   if (!h) {
     S.phase = 'aim';
     screen('play');
+    inventTricks();
     tip(`There isn’t another good hole here.${S.eyes ? ' Scan more floor to make room for one.' : ''}`);
     return;
   }
@@ -173,8 +175,53 @@ $('swap').onclick = async () => {
   startHole(at);
 };
 // ---- Trick shots ----
+// Works them out behind the scenes once play has started, one hole at a time, from the hole being played onward
+let inventing = false,
+  tricksOn = true; // the player's choice, on the start screen
+try {
+  tricksOn = localStorage.getItem('links-tricks') !== 'off';
+} catch {
+  // on, then
+}
+const trickOf = (h) => (tricksOn && h.trick) || null;
+const showTricksOn = () => {
+  $('tricks').textContent = `Trick shots: ${tricksOn ? 'on' : 'off'}`;
+  $('tricks').ariaPressed = tricksOn;
+};
+$('tricks').onclick = () => {
+  tricksOn = !tricksOn;
+  showTricksOn();
+  try {
+    localStorage.setItem('links-tricks', tricksOn ? 'on' : 'off');
+  } catch {
+    // only until the page closes
+  }
+};
+showTricksOn();
+async function inventTricks() {
+  if (inventing || !tricksOn) return;
+  inventing = true;
+  try {
+    for (;;) {
+      const { holes, R } = S,
+        h = [...holes.slice(S.at), ...holes.slice(0, S.at)].find((q) => q.trick === undefined);
+      // a new course or a swap comes first, and starts this again
+      if (!h || !['aim', 'roll', 'done', 'pass', 'wait', 'replay', 'card'].includes(S.phase)) break;
+      const k = await builder.trick(h.number - 1, holes, S.level);
+      if (S.R !== R) continue;
+      // in a party everyone gets the same chance, so not once someone has putted
+      const late = h === S.holes[S.at] && S.party?.seats.some((q) => q.strokes);
+      h.trick = late ? null : k;
+      if (h === S.holes[S.at]) showTrick();
+    }
+  } catch (e) {
+    console.error(e); // the game is fine without tricks
+  } finally {
+    inventing = false;
+  }
+}
 function showTrick() {
-  const k = S.holes[S.at].trick;
+  const k = trickOf(S.holes[S.at]);
   $('trick').hidden = !k;
   if (!k) return;
   $('trick').className = S.star ? 'won' : '';
@@ -182,7 +229,8 @@ function showTrick() {
 }
 // Once the ball stops. Each player can win the star once on each hole.
 function checkTrick(h, b) {
-  S.starNow = !S.star && !!h.trick && didTrick(h, b, h.trick);
+  const k = trickOf(h);
+  S.starNow = !S.star && !!k && didTrick(h, b, k);
   if (!S.starNow) return;
   S.star = true;
   if (S.party) {
@@ -1549,7 +1597,7 @@ function finish(skipped) {
     else setTimeout(partyNext, 2300);
     return;
   }
-  S.scores.push({ name: h.name, par: h.par, strokes: S.strokes, trick: h.trick ? (S.star ? 1 : 0) : null });
+  S.scores.push({ name: h.name, par: h.par, strokes: S.strokes, trick: trickOf(h) ? (S.star ? 1 : 0) : null });
   // so closing the game doesn't lose the round
   if (S.scores.length < S.holes.length)
     keepRound({
@@ -1814,7 +1862,7 @@ export function tick(ms, frame) {
             3500,
           );
         else if (S.starNow) tip('Trick shot! You won the star.', 4000);
-        else if (h.trick?.id === 'air' && !S.star && b.flew > 0.1 && !lost && !news)
+        else if (trickOf(h)?.id === 'air' && !S.star && b.flew > 0.1 && !lost && !news)
           tip(`You flew for ${b.flew.toFixed(1)} seconds. The trick needs ${h.trick.need}.`, 4000);
       }
     }
@@ -1844,7 +1892,7 @@ export function tick(ms, frame) {
     W.drawBall(again ? S.show.b : b, !['find', 'scan', 'move', 'build'].includes(S.phase), S.phase === 'aim', eye);
   }
   const playing = S.phase === 'aim' || S.phase === 'roll';
-  if (S.eyes && playing) W.keepInSight(eye, b, h, t);
+  if (S.eyes && (playing || again)) W.keepInSight(eye, again ? S.show.b : b, h, t);
   // Only speak up if tracking stays lost for a moment
   S.lostAt = S.eyes?.lost && S.phase !== 'find' ? S.lostAt || t : 0;
   $('lost').hidden = !(S.lostAt && t - S.lostAt > 0.7);

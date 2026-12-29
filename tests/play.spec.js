@@ -286,7 +286,9 @@ test('AR: scan a room, play in it, turn the lights off, move a table', async ({ 
   ).toBe(true);
 
   // Someone walked through the scan and left a ghost wall. It must not hide the course.
-  if (await page.evaluate(() => window.lab.S.phase === 'done')) await page.locator('#next').click();
+  // a lucky putt may have gone in, and a hole in one is shown again first
+  await page.waitForFunction(() => window.lab.S.phase !== 'roll', null, { timeout: 60_000 });
+  if (await page.evaluate(() => window.lab.S.phase !== 'aim')) await page.locator('#next').click({ timeout: 60_000 });
   await behind();
   await page.waitForTimeout(600);
   const seen = await page.evaluate(async () => {
@@ -573,6 +575,16 @@ test('a hole can be swapped, a trick wins a star, and a hole in one is shown aga
   await expect(page.locator('#play')).toBeVisible({ timeout: 30_000 });
   const holes = () => page.evaluate(() => window.lab.S.holes.map((h) => JSON.stringify([h.name, h.tee, h.cup])));
   const before = await holes();
+  // tricks arrive one by one after play has started
+  await expect
+    .poll(() => page.evaluate(() => window.lab.S.holes.every((h) => h.trick !== undefined)), { timeout: 60_000 })
+    .toBe(true);
+  const [trick, shown] = await page.evaluate(() => [
+    !!window.lab.S.holes[0].trick,
+    !document.getElementById('trick').hidden,
+  ]);
+  expect(shown).toBe(trick);
+  expect(await page.evaluate(() => window.lab.S.holes.filter((h) => h.trick).length)).toBeGreaterThan(1);
   if (process.env.SHOTS) await page.waitForTimeout(3500);
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/trick.png` });
   await page.locator('#swap').click();
@@ -607,4 +619,27 @@ test('a hole can be swapped, a trick wins a star, and a hole in one is shown aga
   await expect(page.locator('#bestNote')).toContainText(/Trick shots: \d of \d/);
   await expect(page.locator('#rows tr').first()).toContainText('★');
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/stars.png` });
+});
+
+test('trick shots can be turned off, and stay off', async ({ page }) => {
+  test.setTimeout(200_000);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Trick shots: on' }).click();
+  await page.reload();
+  await expect(page.locator('#tricks')).toHaveText('Trick shots: off');
+  await page.getByRole('button', { name: '4 holes' }).click();
+  await page.getByRole('button', { name: 'Living room' }).click();
+  await expect(page.locator('#play')).toBeVisible({ timeout: 30_000 });
+  // a swapped hole comes with a trick, which must stay hidden too
+  await page.locator('#swap').click();
+  await expect(page.locator('#play')).toBeHidden();
+  await expect(page.locator('#play')).toBeVisible({ timeout: 40_000 });
+  await page.evaluate(() => (window.lab.S.holes[0].trick = { id: 'air', need: 0 }));
+  await finishRound(page);
+  await expect(page.locator('#trick')).toBeHidden();
+  await expect(page.locator('#rows')).not.toContainText('★');
+  await expect(page.locator('#bestNote')).not.toContainText('Trick');
+  await page.locator('#home').click();
+  await page.getByRole('button', { name: 'Trick shots: off' }).click();
+  await expect(page.locator('#tricks')).toHaveText('Trick shots: on');
 });

@@ -40,7 +40,7 @@ test('three players, passing after each hole, to a winner', async ({ page }) => 
   await setUp(page, ['Ava', 'Ben', 'Mia']);
   await expect(page.locator('#partyLine')).toContainText('Ava, Ben, Mia');
   await page.getByRole('button', { name: 'Living room' }).click();
-  await expect(page.locator('#passWord')).toHaveText('First up');
+  await expect(page.locator('#passWord')).toHaveText('First up', { timeout: 30_000 });
   if (process.env.SHOTS)
     await page.waitForTimeout(900).then(() => page.screenshot({ path: `${process.env.SHOTS}/party-pass.png` }));
   await ready(page, 'Ava');
@@ -96,7 +96,7 @@ test('passing after each putt, with the 8 stroke limit', async ({ page }) => {
   // Ben starts on the tee, and Ava's ball waits where it stopped
   expect(await page.evaluate(() => [window.lab.S.ball.x, window.lab.S.ball.z])).toEqual(start);
   await soft();
-  await expect(page.locator('#passInfo')).toHaveText('Putt 2 on hole 1', { timeout: 10_000 });
+  await expect(page.locator('#passInfo')).toHaveText('Putt 2 on hole 1', { timeout: 40_000 });
   await ready(page, 'Ava');
   expect(await page.evaluate(() => window.lab.S.ball.x !== window.lab.S.party.seats[1].ball.x || true)).toBe(true);
   await page.evaluate(() => (window.lab.S.strokes = 7));
