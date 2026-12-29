@@ -931,7 +931,7 @@ $('scanGo').onclick = () => {
     if (!n) {
       S.phase = 'scan';
       screen('scan');
-      hint('There isn’t room for a hole yet. Show me more clear floor, or move something out of the way.', 5000);
+      hint('There isn’t room for a hole yet. Scan more clear floor, or move something out of the way.', 5000);
       return;
     }
     W.showScan(null);
@@ -955,7 +955,7 @@ function label(found) {
     const b = labels.children[i] || labels.appendChild(document.createElement('button'));
     const small = document.createElement('small'),
       { wanted, fits } = f;
-    small.textContent = f.kind === 'stairs' && !S.ready ? 'show me the floor in front' : USES[f.use]?.say || '';
+    small.textContent = f.kind === 'stairs' && !S.ready ? 'scan the floor in front' : USES[f.use]?.say || '';
     b.replaceChildren(NAMES[f.kind], ...(small.textContent ? [small] : []));
     if (wanted) small.textContent = fits === false ? 'needs more clear floor' : 'will be a hole';
     b.className = `${f.sure ? 'sure' : ''} ${wanted ? 'wanted' : ''}`;
@@ -1077,12 +1077,12 @@ function rename(kind, flat) {
   sound.blip(9);
   hint(
     kind === 'stairs'
-      ? 'Thanks. Now look slowly over the bottom three steps, so I can measure them.'
+      ? 'Thanks. Now look slowly over the bottom three steps, so they can be measured.'
       : GONE.includes(kind)
-        ? 'OK, I’ll leave that out.'
+        ? 'OK, that’s left out.'
         : flat
           ? 'Thanks, got it.'
-          : `Thanks. I’ll call it “${NAMES[kind]}”.`,
+          : `Thanks. It’s now called “${NAMES[kind]}”.`,
   );
 }
 // Asks for a hole on this thing, or takes that back
@@ -1104,7 +1104,7 @@ $('useIt').onclick = () => {
   map.fixes = [...map.fixes]; // so an answer that's already on its way is ignored
   S.lookedAt = 0;
   sound.blip(had ? 2 : 12);
-  hint(had ? `OK, the ${name} is back in the shuffle.` : `I’ll build a hole on the ${name} if there’s room.`, 2500);
+  hint(had ? `OK, the ${name} is back in the shuffle.` : `The ${name} will get a hole if there’s room.`, 2500);
 };
 $('whatBack').onclick = () => ($('what').hidden = true);
 
@@ -1283,14 +1283,14 @@ function scanning(t) {
   if (tight && k >= 1) {
     $('scanTip').textContent = `There’s no room to use the ${NAMES[tight.kind].toLowerCase()} yet. It needs ${
       tight.use === 2 ? 'about a meter of clear floor in front' : 'a clear strip of floor about 1.5 meters long'
-    }. Show me more floor there, or build without it.`;
+    }. Scan more floor there, or build without it.`;
     return;
   }
   $('scanTip').textContent =
     k < 1
       ? S.stairs
         ? S.ready
-          ? 'Found your stairs! Now show me more clear floor, until the bar is full.'
+          ? 'Found your stairs! Now scan more clear floor, until there’s enough to build.'
           : 'Found your stairs! Now look slowly over the floor in front of them, so the ball has somewhere to land.'
         : Math.floor(t / 6) % 3 === 2
           ? 'Wondering about the colors? The menu says what each one means.'
@@ -1298,14 +1298,14 @@ function scanning(t) {
       : S.stairs && !S.ready
         ? 'To play your stairs, look slowly over the floor in front of them. Or build a course without them.'
         : S.eyes.depth && Math.floor(t / 7) % 3 === 2
-          ? 'Tap a name if it’s wrong. Tap a book or toy I missed to add it.'
+          ? 'Tap a name if it’s wrong. Tap a book or toy without a color to add it.'
           : (S.stairs ? 'Found your stairs! They’ll be one of your holes. ' : '') + roomFor();
 }
 
 // How the scan is going, in holes
 function roomFor() {
   if (S.good === null) return 'That’s enough floor to start. Keep looking around for more.';
-  if (S.good >= S.count) return 'That’s plenty of room. Build it when you’re ready!';
+  if (S.good >= S.count) return 'Ready to build! Keep scanning for more variety.';
   return `${S.gaps.length ? 'Follow the arrows for more holes' : 'Clear some floor for more holes'}, or build now.`;
 }
 // Points the way to floor that hasn't been scanned: arrows on the floor, and a sign when they're out of sight
@@ -1439,7 +1439,7 @@ function markAt(x, y) {
     sound.buzz(15);
     W.showScan(map, S.use);
     S.lookedAt = 0;
-    hint(old >= 0 ? 'OK, I’ll leave that one out.' : 'Got it. I’ll build that into the course.');
+    hint(old >= 0 ? 'OK, that one’s left out.' : 'Added. It will be part of the course.');
     return;
   }
 }
