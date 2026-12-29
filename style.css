@@ -773,7 +773,8 @@ h3 {
   stroke: var(--ink);
   stroke-width: 2.2;
 }
-#find {
+#find,
+#goal {
   position: absolute;
   left: 0;
   top: 0;
@@ -788,12 +789,14 @@ h3 {
   font-size: 15px;
   pointer-events: none;
 }
-#find i {
+#find i,
+#goal i {
   position: absolute;
   inset: 0;
   rotate: var(--turn);
 }
-#find i::before {
+#find i::before,
+#goal i::before {
   content: '';
   position: absolute;
   left: 100%;
@@ -802,6 +805,28 @@ h3 {
   border: 11px solid transparent;
   border-left: 16px solid var(--ball);
   border-right: 0;
+}
+#goal {
+  width: 48px;
+  height: 48px;
+  margin: -24px;
+  background: #fffdf8;
+  box-shadow: 0 2px 10px rgb(20 29 61 / 0.25);
+}
+#goal i::before {
+  border-left-color: #fffdf8;
+}
+#goal svg {
+  width: 26px;
+  fill: none;
+  stroke: var(--deep);
+  stroke-width: 2.4;
+  stroke-linecap: round;
+}
+#goal .cloth {
+  fill: #e8402a;
+  stroke: #e8402a;
+  stroke-linejoin: round;
 }
 #lost {
   position: absolute;

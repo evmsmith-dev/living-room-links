@@ -1137,3 +1137,37 @@ for (const kind of ['CloseWatcher', 'history'])
     expect(await page.evaluate(() => history.state)).toBe(null);
     expect(page.url()).toContain('localhost');
   });
+
+test('from every tee, the cup is in view or a flag points to it', async ({ page }) => {
+  test.setTimeout(240_000);
+  await page.goto('/');
+  await setup(page, '6 holes');
+  await room(page, 'Kitchen');
+  await expect(page.locator('#play')).toBeVisible({ timeout: 40_000 });
+  for (let k = 1; k <= 6; k++) {
+    await expect(page.locator('#holeNo')).toHaveText(String(k));
+    await page.waitForFunction(() => window.lab.S.phase === 'aim');
+    await expect
+      .poll(
+        () =>
+          page.evaluate(() => {
+            const { S, W } = window.lab,
+              h = S.holes[S.at],
+              see = (x, y, z) => new W.THREE.Vector3(x, y, z).project(W.camera),
+              cup = see(h.cup[0], W.cupHeight() + 0.1, h.cup[1]),
+              ball = see(S.ball.x, S.ball.y, S.ball.z),
+              cupSeen = Math.abs(cup.x) < 1 && Math.abs(cup.y) < 1 && cup.z < 1;
+            return {
+              found: cupSeen || !document.getElementById('goal').hidden,
+              // room below the ball to pull back all the way
+              room: ((1 + ball.y) / 2) * innerHeight >= Math.min(230, innerHeight * 0.3),
+            };
+          }),
+        { timeout: 20_000 },
+      )
+      .toEqual({ found: true, room: true });
+    if (k === 6) break;
+    await page.evaluate(() => document.getElementById('skip').onclick());
+    await page.locator('#next').click();
+  }
+});

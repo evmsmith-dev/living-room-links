@@ -164,14 +164,34 @@ const surfaces = SURFACE.map(
       side: THREE.DoubleSide,
     }),
 );
+// Each surface has its own curb: what the blocks look like from the side, on top and in the joints, and how long they are
 const RAILS = [
-  ['#e8402a', '#fff7e6'],
-  ['#2b1a1f', '#ff9a2e'],
-  ['#1f3fb8', '#f4fbff'],
-  ['#fdfdf8', '#e8402a'],
-  ['#ffd23f', '#4a35a0'],
-  ['#2f86d8', '#ffffff'],
+  { side: ['#c98d55', '#b87c48'], top: ['#ecc793', '#e0b57e'], joint: '#8f5f36', long: 0.13 }, // sandstone
+  { side: ['#3a2529', '#2d1b20'], top: ['#5b3a3c', '#4a2d31'], joint: '#ff7a24', long: 0.1 }, // rock, with embers between
+  { side: ['#1f3fb8', '#e6f1fb'], top: ['#3f66dd', '#ffffff'], joint: '#16308f', long: 0.12 }, // blue and white, as by a pool
+  { side: ['#fdfdf8', '#d8392a'], top: ['#ffffff', '#ee4c3a'], joint: '#b9b4a6', long: 0.16 }, // painted, as in a park
+  { side: ['#4a35a0', '#3b2a86'], top: ['#7a62dc', '#6b53cc'], joint: '#ffd23f', long: 0.2 }, // panels with lights
+  { side: ['#8fcbe6', '#7cbcdc'], top: ['#ffffff', '#eef9ff'], joint: '#5fa3c8', long: 0.12 }, // ice under snow
 ];
+// The line where two surfaces meet: a wide band and a thin one inside it. The first of these that's there decides.
+const SEAMS = [
+  [1, '#2b1518', '#ff9a2e'],
+  [2, '#a9d8f5', '#ffffff'],
+  [4, '#5a45b8', '#b9a8ff'],
+  [5, '#b6e0f0', '#ffffff'],
+  [0, '#b98d47', '#e3b766'],
+];
+// Smooth random values over the floor, 0 to 1, for things that shouldn't look evenly spaced
+const noise = (x, z) => {
+  const i = Math.floor(x),
+    j = Math.floor(z),
+    u = x - i,
+    v = z - j,
+    f = (a, b) => Math.abs(Math.sin(a * 127.1 + b * 311.7 + 4.7) * 43758.5453) % 1,
+    s = u * u * (3 - 2 * u),
+    t = v * v * (3 - 2 * v);
+  return (f(i, j) * (1 - s) + f(i + 1, j) * s) * (1 - t) + (f(i, j + 1) * (1 - s) + f(i + 1, j + 1) * s) * t;
+};
 
 const solid = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, flatShading: true }),
   glow = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, emissive: '#fff', emissiveIntensity: 0 });
@@ -181,6 +201,7 @@ glow.onBeforeCompile = (s) =>
     '#include <emissivemap_fragment>',
     'totalEmissiveRadiance *= vColor.rgb;',
   ));
+const seam = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, side: THREE.DoubleSide });
 const lit = glow.clone();
 lit.onBeforeCompile = glow.onBeforeCompile;
 
@@ -294,6 +315,111 @@ const GROW = [
     }
   },
 ];
+// Now and then something bigger stands among them
+const STAND = [
+  (o) => {
+    // a cactus with arms, by a stone
+    o.push(
+      part(stick, '#2f8f4e', 0, 0.12, 0, 0, 0, 0, 0.034, 0.24, 0.034),
+      part(ball, '#2f8f4e', 0, 0.24, 0, 0, 0, 0, 0.034),
+    );
+    for (const [s, y, up] of [
+      [1, 0.1, 0.09],
+      [-1, 0.15, 0.06],
+    ])
+      o.push(
+        part(stick, '#3aa65d', s * 0.045, y, 0, 0, 0, Math.PI / 2, 0.017, 0.06, 0.017),
+        part(stick, '#3aa65d', s * 0.075, y + up / 2, 0, 0, 0, 0, 0.017, up, 0.017),
+        part(ball, '#3aa65d', s * 0.075, y + up, 0, 0, 0, 0, 0.017),
+        part(ball, '#3aa65d', s * 0.075, y, 0, 0, 0, 0, 0.017),
+      );
+    o.push(
+      part(ball, '#ff6f91', 0, 0.277, 0, 0, 0, 0, 0.016),
+      part(ball, '#c79a63', 0.09, 0.015, 0.05, 0.3, 1, 0, 0.045, 0.03, 0.036),
+    );
+  },
+  (o, l) => {
+    // a small volcano
+    o.push(
+      part(new THREE.CylinderGeometry(0.03, 0.115, 0.17, 9), '#3a2529', 0, 0.085, 0),
+      part(ball, '#4a2d31', 0.11, 0.02, 0.03, 0, 1, 0, 0.045, 0.032, 0.04),
+      part(ball, '#2d1b20', -0.1, 0.015, 0.05, 0, 2, 0, 0.035, 0.028, 0.03),
+    );
+    l.push(part(round, '#ffb347', 0, 0.169, 0, 0, 0, 0, 0.025, 0.006, 0.025));
+    for (const [a, y] of [
+      [0.4, 0.12],
+      [2.6, 0.1],
+      [4.4, 0.13],
+    ]) {
+      const r = 0.032 + (0.17 - y) * 0.5;
+      l.push(part(box, '#ff7a24', Math.cos(a) * r, y, Math.sin(a) * r, 0, -a, 0.46, 0.008, 0.085, 0.014));
+    }
+  },
+  (o) => {
+    // wet stones and a lily pad in flower
+    for (const [x, z, r, c] of [
+      [0, 0, 0.07, '#8e9bab'],
+      [0.085, 0.03, 0.045, '#a9b4c2'],
+      [-0.06, 0.06, 0.035, '#76849a'],
+    ])
+      o.push(part(ball, c, x, r * 0.35, z, 0.2, x * 30, 0, r, r * 0.65, r * 0.85));
+    for (let i = 0; i < 4; i++) {
+      const h = 0.15 + i * 0.022;
+      o.push(
+        part(stick, '#4f9b52', -0.02 + i * 0.013, h / 2, -0.07, 0, 0, (i - 1.5) * 0.07, 0.004, h, 0.004),
+        part(stick, '#8a5230', -0.02 + i * 0.013 - (i - 1.5) * 0.07 * h * 0.5, h, -0.07, 0, 0, 0, 0.01, 0.042, 0.01),
+      );
+    }
+  },
+  (o) => {
+    // a round bush in bloom, and a toadstool
+    for (const [x, y, z, r, c] of [
+      [0, 0.07, 0, 0.085, '#2f8f4e'],
+      [0.07, 0.05, 0.03, 0.06, '#3aa65d'],
+      [-0.06, 0.05, 0.03, 0.062, '#48b567'],
+    ])
+      o.push(part(ball, c, x, y, z, 0, x * 40, 0, r, r * 0.9, r));
+    for (const [x, y, z] of [
+      [0.02, 0.145, 0.03],
+      [-0.07, 0.1, 0.055],
+      [0.09, 0.09, 0.065],
+      [0.01, 0.08, 0.085],
+    ])
+      o.push(part(ball, '#f07fb0', x, y, z, 0, 0, 0, 0.012));
+    o.push(
+      part(stick, '#fdf3e0', 0.14, 0.022, 0.06, 0, 0, 0, 0.011, 0.045, 0.011),
+      part(dome, '#e8402a', 0.14, 0.04, 0.06, 0, 0, 0, 0.034, 0.028, 0.034),
+      part(ball, '#fff', 0.152, 0.062, 0.076, 0, 0, 0, 0.006),
+      part(ball, '#fff', 0.13, 0.064, 0.07, 0, 0, 0, 0.005),
+    );
+  },
+  (o, l) => {
+    // a cluster of crystals growing from a rock
+    o.push(part(ball, '#3b2a86', 0, 0.012, 0, 0, 0, 0, 0.09, 0.035, 0.07));
+    for (const [x, z, h, c, t] of [
+      [0, 0, 0.13, '#9fd8ff', 0],
+      [0.045, 0.01, 0.085, '#ff8fc7', -0.35],
+      [-0.045, 0.015, 0.095, '#ffd23f', 0.32],
+      [0.01, 0.045, 0.06, '#b9a8ff', 0.1],
+    ])
+      l.push(part(gem, c, x, h * 0.75, z, 0, x * 20, t, 0.024, h, 0.024));
+  },
+  (o) => {
+    // a little fir tree with snow on it
+    o.push(part(stick, '#7a5233', 0, 0.02, 0, 0, 0, 0, 0.013, 0.05, 0.013));
+    for (const [y, r] of [
+      [0.08, 0.075],
+      [0.14, 0.058],
+      [0.195, 0.04],
+    ])
+      o.push(
+        part(cone, '#3f8f7a', 0, y, 0, 0, y * 9, 0, r, 0.085, r),
+        part(cone, '#ffffff', 0, y + 0.02, 0, 0, y * 9, 0, r * 0.62, 0.052, r * 0.62),
+      );
+    o.push(part(ball, '#f4fbff', 0.07, 0.005, 0.04, 0, 0, 0, 0.055, 0.02, 0.045));
+  },
+];
+
 // ---- What climbs the real furniture. ax, az points away from the furniture. ----
 const CLIMB = [
   (o, _, x, z, h, k, ax, az) => {
@@ -411,6 +537,24 @@ function outline(h, f) {
   return { tris, edges };
 }
 
+// The practice furniture behind this point of the curb, and how far up it is solid from the floor. A table on legs
+// has nothing there to climb.
+const nearby = new THREE.Vector3();
+function holderAt(x, z, ax, az) {
+  let best = null;
+  for (const piece of pieces)
+    for (let e = 0; e < 0.2; e += 0.03) {
+      nearby.set(x - ax * e, 0, z - az * e);
+      piece.updateMatrixWorld(true);
+      root.localToWorld(nearby);
+      piece.worldToLocal(nearby);
+      for (const [bx, bz, w, d, lo, hi] of piece.userData.thing.b)
+        if (lo < 0.12 && w > 0.12 && d > 0.12 && Math.abs(nearby.x - bx) < w / 2 && Math.abs(nearby.z - bz) < d / 2)
+          if (!best || hi > best.h) best = { piece, h: hi };
+    }
+  return best;
+}
+
 const LIFT = 0.012;
 let roomGroup = null; // the practice room, when there is one
 let shown = null;
@@ -437,11 +581,21 @@ export function showHole(h, R) {
   const pos = [[], [], [], [], [], []],
     uv = [[], [], [], [], [], []];
   // Each surface gets its own piece, with the border between two surfaces rounded off
-  const kinds = [...new Set(h.surf)],
+  // A border wanders a few centimetres either way, instead of running along a ruler
+  const natural = h.surf.map((_, k) => {
+    const i = k % h.nx,
+      j = Math.floor(k / h.nx),
+      x = h.x0 + i * FINE,
+      z = h.z0 + j * FINE,
+      a = Math.round(((noise(x * 7, z * 7) - 0.5) * 0.12) / FINE),
+      b = Math.round(((noise(x * 7 + 40, z * 7 + 9) - 0.5) * 0.12) / FINE);
+    return h.surf[Math.max(0, Math.min(h.nz - 1, j + b)) * h.nx + Math.max(0, Math.min(h.nx - 1, i + a))];
+  });
+  const kinds = [...new Set(natural)],
     soft = kinds.map((s) => {
-      let edge = Float32Array.from(h.surf, (v) => (v === s ? 1 : -1));
+      let edge = Float32Array.from(natural, (v) => (v === s ? 1 : -1));
       if (edge.some((v) => v < 0))
-        for (let n = 0; n < 5; n++) {
+        for (let n = 0; n < 9; n++) {
           const o = edge.slice();
           for (let j = 1; j < h.nz - 1; j++)
             for (let i = 1; i < h.nx - 1; i++) {
@@ -452,6 +606,23 @@ export function showHole(h, R) {
         }
       return edge;
     });
+  // The pattern runs along the hole. Behind the tee and past the end it carries straight on, so it isn't stretched.
+  const ends = [
+      [h.path[0], h.path[1], 0],
+      [h.path.at(-1), h.path.at(-2), h.total],
+    ].map(([p, q, at]) => {
+      const l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1,
+        way = at ? -1 : 1;
+      return { p, at, way, d: [((q[0] - p[0]) / l) * way, ((q[1] - p[1]) / l) * way] };
+    }),
+    alongAt = (x, z) => {
+      const s = field(h, h.s, x, z);
+      for (const { p, at, way, d } of ends) {
+        const t = (x - p[0]) * d[0] + (z - p[1]) * d[1];
+        if (t * way < 0 && Math.abs(s - at) < 0.05) return at + t;
+      }
+      return s;
+    };
   for (const [n, s] of kinds.entries()) {
     // each point belongs to whichever surface is strongest there, so three can meet without a gap
     const shape = cutF.map((v, k) => {
@@ -469,7 +640,7 @@ export function showHole(h, R) {
               LIFT,
             p.z,
           );
-          const along = field(h, h.s, p.x, p.z);
+          const along = alongAt(p.x, p.z);
           uv[s].push((s === 2 ? p.x + p.z : p.x) / 0.55, (s === 2 || s === 3 ? along : p.z) / 0.55);
         }
     };
@@ -499,6 +670,51 @@ export function showHole(h, R) {
         return Math.min(v, k ? t - (k - 1) * deep : 9, k < steps ? k * deep - t : 9);
       });
       lay(part, k * rise);
+    }
+  }
+  // a painted edge where two surfaces meet
+  if (kinds.length > 1 && !h.stairs && !(h.lift && !h.humps)) {
+    const sp = [],
+      sc = [],
+      tint = new THREE.Color();
+    for (let n = 0; n < kinds.length; n++)
+      for (let q = n + 1; q < kinds.length; q++) {
+        const [, wide, thin] = SEAMS.find(([s]) => s === kinds[n] || s === kinds[q]),
+          off = soft[n].map((v, k) => v - soft[q][k]),
+          value = (x, z) => field(h, off, x, z);
+        for (const [a, b] of outline(h, off).edges) {
+          const x = (a.x + b.x) / 2,
+            z = (a.z + b.z) / 2,
+            here = field(h, soft[n], x, z);
+          // only on the course, and only where no third surface is stronger
+          if (field(h, cutF, x, z) < -0.004 || soft.some((e, i) => i !== n && i !== q && field(h, e, x, z) > here))
+            continue;
+          const [u, v] = [a, b].map((p) => {
+            const g = slope(value, p.x, p.z),
+              l = Math.hypot(...g) || 1;
+            return [p.x, p.z, g[0] / l, g[1] / l];
+          });
+          for (const [c, w, up] of [
+            [wide, 0.013, 0.0012],
+            [thin, 0.005, 0.002],
+          ]) {
+            tint.set(c);
+            const at = (p, side) => [p[0] + p[2] * w * side, p[1] + p[3] * w * side];
+            for (const p of [at(u, 1), at(v, 1), at(v, -1), at(u, 1), at(v, -1), at(u, -1)]) {
+              sp.push(p[0], ground(h, ...p) + LIFT + up, p[1]);
+              sc.push(tint.r, tint.g, tint.b);
+            }
+          }
+        }
+      }
+    if (sp.length) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(sp, 3));
+      g.setAttribute('color', new THREE.Float32BufferAttribute(sc, 3));
+      g.computeVertexNormals();
+      const m = new THREE.Mesh(g, seam);
+      m.receiveShadow = true;
+      group.add(m);
     }
   }
   // the drop at the end of a jump
@@ -626,24 +842,36 @@ export function showHole(h, R) {
     lights = [],
     paintA = new THREE.Color(),
     wood = new THREE.Color('#ffd23f'),
-    dF = (x, z) => field(h, h.d, x, z);
-  let run = 0,
-    count = 0;
-  const [ca, cb] = RAILS[h.theme];
+    dF = (x, z) => field(h, h.d, x, z),
+    // the surface beside the curb at this point
+    themeAt = (x, z) => {
+      const i = Math.round((x - h.x0) / FINE),
+        j = Math.round((z - h.z0) / FINE);
+      return h.surf[Math.max(0, Math.min(h.nz - 1, j)) * h.nx + Math.max(0, Math.min(h.nx - 1, i))] ?? h.theme;
+    },
+    held = new Map(), // what grows on each piece of practice furniture, so it can disappear with it
+    planted = [],
+    grand = [];
+  let count = 0;
   for (const [a, b] of outline(h, h.d).edges) {
     const mx = (a.x + b.x) / 2,
       mz = (a.z + b.z) / 2,
       real = field(h, h.real, mx, mz) < 0.03,
       top = real ? 0.075 : 0.045,
       s = field(h, h.s, mx, mz);
-    paintA.set(Math.floor(s / 0.14) % 2 ? ca : cb);
-    if (real) paintA.copy(wood).offsetHSL(0, 0, Math.floor(s / 0.14) % 2 ? 0 : -0.07);
+    const theme = themeAt(mx, mz),
+      style = RAILS[theme],
+      block = Math.floor(alongAt(mx, mz) / style.long),
+      joint = alongAt(mx, mz) / style.long - block < 0.012 / style.long,
+      odd = Math.abs(block) % 2;
     const q = [a, b].map((p) => {
       const g = slope(dF, p.x, p.z),
         l = Math.hypot(...g) || 1,
         y = ground(h, p.x, p.z);
       return { x: p.x, z: p.z, ox: p.x - (g[0] / l) * 0.026, oz: p.z - (g[1] / l) * 0.026, y };
     });
+    // at the side of a raised tee, a curb is either up there or down here, and never a slanted scrap between the two
+    if (h.plat && Math.abs(q[0].y - q[1].y) > 0.08) q[0].y = q[1].y = ground(h, mx, mz);
     const [u, v] = q,
       quad = (A, B, C, D) => {
         for (const p of [A, B, C, A, C, D]) {
@@ -652,17 +880,24 @@ export function showHole(h, R) {
         }
       };
     const lo = Math.min(u.y, v.y) - 0.002;
-    quad([u.x, lo, u.z], [v.x, lo, v.z], [v.x, v.y + top, v.z], [u.x, u.y + top, u.z]);
+    const paint = (face) => {
+      if (real) paintA.copy(wood).offsetHSL(0, 0, Math.floor(s / 0.14) % 2 ? 0 : -0.07);
+      else paintA.set(joint ? style.joint : style[face][odd]);
+    };
+    paint('top');
     quad([u.x, u.y + top, u.z], [v.x, v.y + top, v.z], [v.ox, v.y + top, v.oz], [u.ox, u.y + top, u.oz]);
+    paint('side');
+    quad([u.x, lo, u.z], [v.x, lo, v.z], [v.x, v.y + top, v.z], [u.x, u.y + top, u.z]);
     // a ramp's sides reach down to the floor
     const down = h.lift ? 0 : lo;
     quad([u.ox, u.y + top, u.oz], [v.ox, v.y + top, v.oz], [v.ox, down, v.oz], [u.ox, down, u.oz]);
-    // plant something every so often
-    run += Math.hypot(a.x - b.x, a.z - b.z);
-    if (run > 0.16) {
-      run = 0;
-      const k = rnd(++count),
-        ax = (q[0].x - q[0].ox) / 0.026,
+    // plants stand in loose groups, with bare stretches between them
+    const k = rnd(++count),
+      thick = noise(mx * 3.1 + h.number * 9, mz * 3.1),
+      gap = real ? 0.15 : thick > 0.5 ? 0.06 + k * 0.05 : 0.3 + k * 0.25;
+    if (planted.every((p) => Math.hypot(p[0] - mx, p[1] - mz) > gap)) {
+      planted.push([mx, mz]);
+      const ax = (q[0].x - q[0].ox) / 0.026,
         az = (q[0].z - q[0].oz) / 0.026;
       if (real) {
         let y = 0;
@@ -679,22 +914,46 @@ export function showHole(h, R) {
           // find the face of the furniture
           let e = 0.02;
           while (e < 0.12 && sample(R.clear, mx - ax * e, mz - az * e) > 0.005) e += 0.01;
-          CLIMB[h.theme](
-            solids,
-            lights,
-            mx - ax * e,
-            mz - az * e,
-            Math.min(y, roomGroup && y > 1.8 ? 0.25 : 1.1),
-            k,
-            ax,
-            az,
-          );
+          const x = mx - ax * e,
+            z = mz - az * e,
+            on = roomGroup ? holderAt(mx, mz, ax, az) : null;
+          // Nothing hangs in the air: it needs a solid side to climb. A real thing at table height probably stands on
+          // legs, so only a little grows at its foot.
+          const tall = roomGroup ? (on?.h ?? 0) : y > 0.55 && y < 1.2 ? 0.24 : Math.min(y, 1.1);
+          if (tall > 0.1) {
+            if (on && !held.has(on.piece)) held.set(on.piece, [[], []]);
+            CLIMB[theme](...(on ? held.get(on.piece) : [solids, lights]), x, z, Math.min(tall, 1.1), k, ax, az);
+          }
         }
       } else {
-        const e = 0.08 + k * 0.08,
+        const big =
+            thick > 0.62 &&
+            k > 0.4 &&
+            grand.length < 5 &&
+            Math.hypot(mx - h.tee[0], mz - h.tee[1]) > 0.6 &&
+            grand.every((p) => Math.hypot(p[0] - mx, p[1] - mz) > 0.7),
+          e = big ? 0.19 : 0.07 + rnd(count + 0.5) * 0.12,
           x = mx - ax * e,
           z = mz - az * e;
-        if (dF(x, z) < -0.05 && sample(R.clear, x, z) > 0.05) GROW[h.theme](solids, lights, x, z, k);
+        if (dF(x, z) < (big ? -0.13 : -0.05) && sample(R.clear, x, z) > (big ? 0.13 : 0.05)) {
+          const o = [],
+            l = [];
+          if (big) {
+            grand.push([mx, mz]);
+            planted.push([x, z]);
+            STAND[theme](o, l);
+          } else GROW[theme](o, l, 0, 0, k);
+          // no two quite the same size, and each turned its own way
+          const m = new THREE.Matrix4()
+            .makeRotationY(k * 40)
+            .scale(new THREE.Vector3().setScalar(big ? 0.85 + k * 0.3 : 0.7 + thick * 0.75))
+            .setPosition(x, 0, z);
+          for (const [from, into] of [
+            [o, solids],
+            [l, lights],
+          ])
+            for (const g of from) into.push(g.applyMatrix4(m));
+        }
       }
     }
   }
@@ -707,6 +966,12 @@ export function showHole(h, R) {
   rails.castShadow = rails.receiveShadow = true;
   group.add(rails);
   grown.add(merged(solids, solid), merged(lights, glow, false));
+  for (const [piece, [o, l]] of held) {
+    const g = new THREE.Group();
+    g.add(merged(o, solid), merged(l, glow, false));
+    g.userData.piece = piece;
+    grown.add(g);
+  }
   group.add(grown);
   // cup and flag
   const cupY = ground(h, ...h.cup) + LIFT;
@@ -1379,6 +1644,36 @@ export function showRoom(room) {
   floor.receiveShadow = true;
   floor.material.polygonOffset = true;
   floor.material.polygonOffsetFactor = 1;
+  // The floor carries on past the walls and fades away, so there's no hard edge
+  const fw = w + 0.2,
+    fd = d + 0.2,
+    FAR = 4,
+    more = new THREE.PlaneGeometry(fw + FAR * 2, fd + FAR * 2, 32, 32).rotateX(-Math.PI / 2),
+    mp = more.attributes.position,
+    fade = new Float32Array(mp.count * 4);
+  for (let i = 0; i < mp.count; i++) {
+    const x = mp.getX(i),
+      z = mp.getZ(i),
+      out = Math.hypot(Math.max(0, Math.abs(x) - fw / 2), Math.max(0, Math.abs(z) - fd / 2)) / (FAR * 0.9);
+    more.attributes.uv.setXY(i, x / fw + 0.5, 0.5 - z / fd);
+    fade.set([1, 1, 1, Math.max(0, 1 - out) ** 1.5], i * 4);
+  }
+  more.setAttribute('color', new THREE.BufferAttribute(fade, 4));
+  const beyond = new THREE.Mesh(
+    more,
+    new THREE.MeshStandardMaterial({
+      map: planks,
+      roughness: 0.7,
+      vertexColors: true,
+      transparent: true,
+      depthWrite: false,
+    }),
+  );
+  beyond.position.y = -0.0012;
+  beyond.renderOrder = -5;
+  beyond.receiveShadow = true;
+  roomGroup.add(beyond);
+  day.set(room.outdoors ? '#bfe3f2' : room.wall).lerp(paleSky, room.outdoors ? 0.15 : 0.45);
   const high = room.outdoors ? 1.1 : 2.3; // a fence, or walls
   const shell = new THREE.Mesh(
     new THREE.BoxGeometry(w, high, d),
@@ -1433,12 +1728,18 @@ export function showRoom(room) {
 // In a practice room, furniture between the camera and the ball turns see-through
 const look = new THREE.Raycaster(),
   aim = new THREE.Vector3();
-export function clearView(target, on) {
-  aim.subVectors(target, camera.position);
-  look.set(camera.position, aim.clone().normalize());
-  look.far = aim.length() - 0.06;
+export function clearView(targets, on) {
+  const inTheWay = (g) =>
+    targets.some((target) => {
+      aim.subVectors(target, camera.position);
+      look.far = aim.length() - 0.06;
+      look.set(camera.position, aim.normalize());
+      return look.intersectObject(g, true).length;
+    });
   for (const g of pieces) {
-    const k = on && look.intersectObject(g, true).length ? 0.22 : 1;
+    const k = on && inTheWay(g) ? 0.22 : 1;
+    // what grows on it goes too, or it would hang in the air
+    for (const m of shown?.grown.children || []) if (m.userData.piece === g) m.visible = k === 1;
     for (const m of g.children) {
       const q = m.material;
       q.opacity += (k - q.opacity) * 0.2;
@@ -1570,9 +1871,11 @@ export function keepInSight(eyeWorld, b, h, t) {
   if (covered(e, b.x, b.y + 0.05, b.z) || lost > 1) hidden = t;
   blocks.visible = !!things.hole && !(hidden && t - hidden < 1.5);
 }
+export const cupHeight = () => (shown ? shown.flag.position.y : 0);
 export const hiding = () => blocks.visible;
 
 const day = new THREE.Color('#cfe3ea'),
+  paleSky = new THREE.Color('#e6eef2'),
   dusk = new THREE.Color('#10142e'),
   back = new THREE.Color();
 export function backdrop(on) {

@@ -50,7 +50,7 @@ const S = {
   party: null, // { players, per, order, seats, turn, stats } while a party is on
   keys: { a: 0, p: 0.4, on: false },
 };
-const cam = { az: 0.6, el: 0.85, dist: 2.1, to: new THREE.Vector3(), now: new THREE.Vector3() };
+const cam = { az: 0.6, el: 0.85, ahead: 0, side: 0, shot: null, to: new THREE.Vector3(), now: new THREE.Vector3() };
 
 // Shows something, or lets it animate away before hiding it
 const leaving = new Map();
@@ -1003,7 +1003,18 @@ function faceCup() {
           h.along.findIndex((v) => v >= Math.min(h.total, s + 0.8)),
         )
       ] || h.cup;
-  cam.want = Math.atan2(b.x - q[0], b.z - q[1]);
+  const way = Math.atan2(b.x - q[0], b.z - q[1]),
+    off = Math.atan2(b.x - h.cup[0], b.z - h.cup[1]) - way,
+    turn = Math.atan2(Math.sin(off), Math.cos(off));
+  cam.want = way;
+  // turn a little toward the cup if that brings it into view
+  if (!S.eyes && Math.abs(turn) < 2)
+    for (const k of [0, 0.2, 0.4, 0.55]) {
+      const az = way + Math.sign(turn) * Math.min(Math.abs(turn), k);
+      if (!frameShot(b, h, az, cam.el, restDistance(), q).ok) continue;
+      cam.want = az;
+      break;
+    }
   S.keys.a = Math.atan2(q[0] - b.x, q[1] - b.z);
 }
 
@@ -2137,6 +2148,74 @@ function powerBar() {
 
 // ---- Every frame ----
 let before = 0;
+// The ball and the next stretch of the hole, which furniture shouldn't hide
+function ahead() {
+  const h = S.holes[S.at],
+    spots = [W.ballMesh.position];
+  if (S.phase === 'aim' && S.ball && h) {
+    const s = field(h, h.s, S.ball.x, S.ball.z);
+    for (const far of [0.4, 0.8]) {
+      const p = h.path[h.along.findIndex((v) => v >= s + far)];
+      if (p) spots.push(new THREE.Vector3(p[0], S.ball.y + 0.05, p[1]));
+    }
+  }
+  return spots;
+}
+const tallness = () => Math.max(1, 0.75 / W.camera.aspect),
+  restDistance = () => 1.55 * tallness() + 0.4;
+// Finds how far back, how high and how far ahead to look so that the ball and the cup are both in view: the cup below
+// the bar at the top, and the ball with enough room under it to pull back. If the cup is too far, or round a corner, it
+// shows as much of the way there as it can.
+const probe = new THREE.PerspectiveCamera(),
+  seenAt = new THREE.Vector3();
+function frameShot(b, h, az, el, dist, next = null) {
+  probe.copy(W.camera, false);
+  probe.clearViewOffset();
+  const low = 1 - 2 * Math.min(0.8, 1 - (Math.min(230, innerHeight * 0.3) + 24) / innerHeight),
+    high = 1 - 2 * Math.min(0.42, 215 / innerHeight),
+    at = (x, y, z) => seenAt.set(x, y, z).project(probe),
+    fx = -Math.sin(az),
+    fz = -Math.cos(az),
+    look = (d, e, ahead, side) => {
+      const x = b.x + fx * ahead - fz * side,
+        z = b.z + fz * ahead + fx * side;
+      probe.position.set(x - fx * Math.cos(e) * d, b.y + Math.sin(e) * d, z - fz * Math.cos(e) * d);
+      probe.lookAt(x, b.y, z);
+      probe.updateMatrixWorld();
+    };
+  let best = null;
+  for (const e of [el, el * 0.88, el * 0.78])
+    for (const k of [1, 1.12, 1.25, 1.4, 1.55]) {
+      const d = dist * k;
+      // slide forward until the ball sits as low as it may
+      let from = 0,
+        till = d;
+      for (let n = 0; n < 9; n++) {
+        const mid = (from + till) / 2;
+        look(d, e, mid, 0);
+        if (at(b.x, b.y, b.z).y > low) from = mid;
+        else till = mid;
+      }
+      look(d, e, from, 0);
+      let c = at(h.cup[0], b.y + 0.05, h.cup[1]),
+        side = 0;
+      if (Math.abs(c.x) > 0.6 && c.z < 1) {
+        // step sideways a little for a cup that's off to one side
+        side = Math.sign(c.x) * Math.min(0.35 * d * Math.tan((probe.fov * Math.PI) / 360) * probe.aspect * 1.6, 0.4);
+        look(d, e, from, side);
+        c = at(h.cup[0], b.y + 0.05, h.cup[1]);
+      }
+      const ok = c.z < 1 && Math.abs(c.x) < 0.84 && c.y < high && c.y > -0.95 && Math.abs(at(b.x, b.y, b.z).x) < 0.6;
+      best ??= { d, e, ahead: from, side: 0, ok: false };
+      if (ok && next) {
+        // and the way there mustn't be lost by turning toward the cup
+        const n = at(next[0], b.y, next[1]);
+        if (Math.abs(n.x) > 0.8) continue;
+      }
+      if (ok) return { d, e, ahead: from, side, ok };
+    }
+  return best;
+}
 function placeCamera(dt) {
   const mv = S.phase === 'move' || S.phase === 'build', // stand back and see the whole room
     menuing = S.phase === 'menu',
@@ -2155,24 +2234,34 @@ function placeCamera(dt) {
   if (cam.want != null && !menuing) {
     cam.az += Math.atan2(Math.sin(cam.want - cam.az), Math.cos(cam.want - cam.az)) * Math.min(1, dt * 4);
   }
-  const tall = Math.max(1, 0.75 / W.camera.aspect),
-    dist = mv ? 7.6 * tall : menuing ? 3.9 * tall : again ? 1.15 : S.phase === 'done' ? 1.05 : 1.55 * tall + 0.4,
+  const tall = tallness();
+  let dist = mv ? 7.6 * tall : menuing ? 3.9 * tall : again ? 1.15 : S.phase === 'done' ? 1.05 : restDistance(),
     el = mv ? 1.15 : again ? 0.42 : S.phase === 'done' ? 0.62 : cam.el;
+  // Frame the shot while the ball rests, and keep that view while it rolls
+  if (S.phase === 'aim' && S.ball && h) {
+    if (!S.aim) cam.shot = frameShot(S.ball, h, cam.az, cam.el, dist);
+  } else if (S.phase !== 'roll') cam.shot = null;
+  if (cam.shot) {
+    dist = cam.shot.d;
+    el = cam.shot.e;
+  }
   cam.now.lerp(cam.to, Math.min(1, dt * 6));
   cam.d = (cam.d ?? dist) + (dist - (cam.d ?? dist)) * Math.min(1, dt * 4);
   cam.e = (cam.e ?? el) + (el - (cam.e ?? el)) * Math.min(1, dt * 7);
-  const c = W.camera;
-  c.position.set(
-    cam.now.x + Math.sin(cam.az) * Math.cos(cam.e) * cam.d,
-    cam.now.y + Math.sin(cam.e) * cam.d,
-    cam.now.z + Math.cos(cam.az) * Math.cos(cam.e) * cam.d,
-  );
   // Look past the ball toward the cup
-  c.lookAt(
-    cam.now.x - Math.sin(cam.az) * (mv || menuing ? 0 : 0.5),
-    cam.now.y,
-    cam.now.z - Math.cos(cam.az) * (mv || menuing ? 0 : 0.5),
+  const ease = Math.min(1, dt * 5);
+  cam.ahead += ((cam.shot?.ahead ?? (mv || menuing ? 0 : 0.2)) - cam.ahead) * ease;
+  cam.side += ((cam.shot?.side ?? 0) - cam.side) * ease;
+  const c = W.camera,
+    [sin, cos] = [Math.sin(cam.az), Math.cos(cam.az)],
+    x = cam.now.x - sin * cam.ahead + cos * cam.side,
+    z = cam.now.z - cos * cam.ahead - sin * cam.side;
+  c.position.set(
+    x + sin * Math.cos(cam.e) * cam.d,
+    cam.now.y + Math.sin(cam.e) * cam.d,
+    z + cos * Math.cos(cam.e) * cam.d,
   );
+  c.lookAt(x, cam.now.y, z);
   // On the start screen, keep the course clear of the board
   if (menuing)
     c.setViewOffset(innerWidth, innerHeight, 0, innerHeight * (innerHeight > 520 ? 0.07 : 0), innerWidth, innerHeight);
@@ -2180,21 +2269,21 @@ function placeCamera(dt) {
 }
 const eye = new THREE.Vector3(),
   to = new THREE.Vector3();
-// Points to the ball whenever it isn't on the screen
-function findBall(show) {
-  const el = $('find');
-  if (!show) {
+// Points to something whenever it isn't on the screen, or is behind the bar at the top
+function pointTo(id, thing, top) {
+  const el = $(id);
+  if (!thing) {
     el.hidden = true;
     return;
   }
   const c = eyeCam(),
     w = innerWidth,
     h = innerHeight;
-  W.ballMesh.getWorldPosition(to).applyMatrix4((c.cameras?.[0] || c).matrixWorldInverse);
+  W.root.localToWorld(to.copy(thing)).applyMatrix4((c.cameras?.[0] || c).matrixWorldInverse);
   const behind = to.z > -0.05,
     [sx, sy] = [to.x, to.y];
   to.applyMatrix4((c.cameras?.[0] || c).projectionMatrix);
-  el.hidden = !behind && Math.abs(to.x) < 1 && Math.abs(to.y) < 1;
+  el.hidden = !behind && Math.abs(to.x) < 1 && to.y > -1 && to.y < 1 - (2 * top) / h;
   if (el.hidden) return;
   // On screen, up is negative. Behind the player, turning round is quickest, so point sideways.
   const a = behind ? (sx < 0 ? Math.PI : 0) : Math.atan2(-sy, sx),
@@ -2202,6 +2291,7 @@ function findBall(show) {
   el.style.transform = `translate(${w / 2 + Math.cos(a) * k}px, ${h / 2 + Math.sin(a) * k}px)`;
   el.style.setProperty('--turn', `${a}rad`);
 }
+const cupAt = new THREE.Vector3();
 const frameOf = (b, t) => ({ t, x: b.x, y: b.y, z: b.z, in: b.in, over: b.over, tube: b.tube });
 export function tick(ms, frame) {
   watchBack();
@@ -2225,7 +2315,7 @@ export function tick(ms, frame) {
     }
   } else if (!S.eyes) {
     placeCamera(Math.min(0.5, t - shownAt || 0)); // real time, so it arrives as fast on a slow phone
-    W.clearView(W.ballMesh.position, ['aim', 'roll', 'replay'].includes(S.phase));
+    W.clearView(ahead(), ['aim', 'roll', 'replay'].includes(S.phase));
   }
   const b = S.ball,
     h = S.holes[S.at];
@@ -2340,7 +2430,11 @@ export function tick(ms, frame) {
   // Only speak up if tracking stays lost for a moment
   S.lostAt = S.eyes?.lost && S.phase !== 'find' ? S.lostAt || t : 0;
   $('lost').hidden = !(S.lostAt && t - S.lostAt > 0.7);
-  findBall((playing || again) && $('lost').hidden);
+  const findable = (playing || again) && $('lost').hidden;
+  pointTo('find', findable && W.ballMesh.position, 0);
+  // the way to the cup, while there's a putt to line up. The ball's own marker comes first.
+  const goal = findable && S.phase === 'aim' && !S.aim && $('find').hidden && S.holes[S.at];
+  pointTo('goal', goal && cupAt.set(goal.cup[0], W.cupHeight() + 0.1, goal.cup[1]), 60);
   aimLine(t);
   powerBar();
   demo(t);
