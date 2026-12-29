@@ -2287,7 +2287,10 @@ function pointTo(id, thing, top) {
   if (el.hidden) return;
   // On screen, up is negative. Behind the player, turning round is quickest, so point sideways.
   const a = behind ? (sx < 0 ? Math.PI : 0) : Math.atan2(-sy, sx),
-    k = Math.min((w / 2 - 54) / (Math.abs(Math.cos(a)) || 1e-6), (h / 2 - 190) / (Math.abs(Math.sin(a)) || 1e-6));
+    k = Math.min(
+      (w / 2 - 54) / (Math.abs(Math.cos(a)) || 1e-6),
+      (h / 2 - 190 - top * 0.6) / (Math.abs(Math.sin(a)) || 1e-6),
+    );
   el.style.transform = `translate(${w / 2 + Math.cos(a) * k}px, ${h / 2 + Math.sin(a) * k}px)`;
   el.style.setProperty('--turn', `${a}rad`);
 }
