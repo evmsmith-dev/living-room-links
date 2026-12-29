@@ -689,7 +689,17 @@ test('panels open and close every way, and the menu pauses the ball', async ({ p
     await page.mouse.click(200, 60); // beside the panel
     await expect(page.locator(panel)).toBeHidden();
     await expect(page.locator('#dim')).toBeHidden();
-    // opening it again straight after closing works too
+    // opening it again while it's still sliding away works too
+    await page.evaluate((b) => {
+      const open = document.querySelector(b);
+      open.click();
+      document.querySelector('#dim').click();
+      open.click();
+    }, button);
+    await page.waitForTimeout(400);
+    await expect(page.locator(panel)).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator(panel)).toBeHidden();
     await page.locator(button).click();
     await page.keyboard.press('Escape');
     await expect(page.locator(panel)).toBeHidden();

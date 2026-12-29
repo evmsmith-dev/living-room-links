@@ -166,10 +166,10 @@ test('names are checked, colors never clash, and ending asks first', async ({ pa
   await room(page, 'Bedroom');
   await page.getByRole('button', { name: 'I’m ready' }).click();
   await menu(page, 'Leave the round');
-  await page.getByRole('button', { name: 'Keep playing' }).click();
+  await page.locator('#askStay').click();
   await expect(page.locator('#play')).toBeVisible();
   await menu(page, 'Leave the round');
-  await page.getByRole('button', { name: 'End the party' }).last().click();
+  await page.locator('#askEnd').click();
   await expect(page.locator('#start')).toBeVisible();
   // playing alone afterwards is unchanged
   await setup(page, 'Just me');

@@ -90,7 +90,11 @@ let panel = null,
 function openPanel(id) {
   shutPanel(true);
   panel = id;
-  $('dim').hidden = $(id).hidden = false;
+  // it may still be sliding away from last time
+  for (const el of [$('dim'), $(id)]) {
+    el.classList.remove('going');
+    el.inert = el.hidden = false;
+  }
   $(id).querySelector('h2').focus({ preventScroll: true });
   // the phone's Back button closes it, instead of leaving the game
   if ('CloseWatcher' in window) {
@@ -107,11 +111,13 @@ function shutPanel(now) {
   const gone = () => {
     if (!el.classList.contains('going')) return; // opened again meanwhile
     el.classList.remove('going');
+    el.inert = false;
     $('dim').classList.remove('going');
     el.hidden = true;
     $('dim').hidden = !panel;
   };
   el.classList.add('going');
+  el.inert = true; // nothing on it can be tapped as it leaves
   $('dim').classList.add('going');
   if (now || W.calm) gone();
   else setTimeout(gone, 190);
