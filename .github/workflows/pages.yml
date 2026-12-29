@@ -13,8 +13,9 @@ concurrency:
   group: pages-${{ github.ref }}
   cancel-in-progress: false
 
+# The two sets of tests run side by side. Nothing is published unless both pass.
 jobs:
-  test:
+  design:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -28,6 +29,17 @@ jobs:
         run: npm run lint
       - name: Design courses and check they can be finished
         run: npm run test:unit
+
+  play:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
       - run: npx playwright install --with-deps chromium
       - name: Play it, including in simulated AR
         run: npm run test:play
@@ -37,7 +49,7 @@ jobs:
           path: _site
 
   publish:
-    needs: test
+    needs: [design, play]
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
