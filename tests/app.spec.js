@@ -1,5 +1,6 @@
 // The installed app: works offline, and moves to a new build only when the player says so.
 import { test, expect } from '@playwright/test';
+import { room, settings, menu } from './ui.js';
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, cpSync, mkdtempSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -60,7 +61,7 @@ test('works offline, then updates to a new GitHub build when asked', async ({ pa
     await context.setOffline(true);
     server.closeAllConnections();
     await page.reload();
-    await page.getByRole('button', { name: 'Kitchen' }).click();
+    await room(page, 'Kitchen');
     await expect(page.locator('#holeName')).toHaveText(/^The /, { timeout: 30_000 });
     await context.setOffline(false);
 
@@ -73,7 +74,7 @@ test('works offline, then updates to a new GitHub build when asked', async ({ pa
     // A changed game is offered, and changes nothing until Update is tapped
     site = build(2, '\n/* new */\n');
     await page.evaluate(async () => (await navigator.serviceWorker.getRegistration()).update());
-    await page.getByRole('button', { name: 'Leave' }).click();
+    await menu(page, 'Leave the round');
     await expect(page.locator('#updateBox')).toBeVisible();
     await expect(page.locator('#build')).toHaveText('Build 1');
     await page.getByRole('button', { name: 'Update', exact: true }).click();
@@ -94,7 +95,7 @@ test('the install button opens the phone’s own prompt', async ({ page }) => {
     e.prompt = () => (window.asked = true);
     dispatchEvent(e);
   });
-  await page.getByRole('button', { name: 'Install the app' }).click();
+  await settings(page, 'Install the app');
   expect(await page.evaluate(() => window.asked)).toBe(true);
   await expect(page.locator('#install')).toBeHidden();
 });

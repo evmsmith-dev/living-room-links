@@ -24,6 +24,11 @@
         <div class="title">
           <h1>Living Room Links</h1>
           <p>Mini golf that builds itself around your furniture.</p>
+          <button id="settingsOpen" aria-label="Settings" title="Settings">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 7h9M17 7h3M4 17h3M11 17h9M15 4.500v5M9 14.500v5" />
+            </svg>
+          </button>
         </div>
         <div class="board">
           <div id="updateBox" role="status" hidden>
@@ -41,22 +46,10 @@
             <button class="plain" id="reportSend">Share it</button>
             <button class="text" id="reportDrop">Delete</button>
           </div>
-          <div id="who" class="seg" role="group" aria-label="Players">
-            <button id="solo" aria-pressed="true">Just me</button>
-            <button id="partyOpen" aria-pressed="false">Party</button>
-          </div>
-          <button id="partyLine" hidden></button>
-          <div id="count" class="three" role="group" aria-label="Number of holes">
-            <button data-n="4" aria-pressed="false">4 holes</button>
-            <button data-n="6" aria-pressed="true">6 holes</button>
-            <button data-n="9" aria-pressed="false">9 holes</button>
-          </div>
-          <div id="level" class="three" role="group" aria-label="Difficulty">
-            <button data-n="0" aria-pressed="false">Easy</button>
-            <button data-n="1" aria-pressed="true">Normal</button>
-            <button data-n="2" aria-pressed="false">Tricky</button>
-          </div>
-          <p class="small" id="bestLine" hidden></p>
+          <button id="setupOpen">
+            <span><b id="setupLine"></b><small id="setupBest" hidden></small></span>
+            <u>Change</u>
+          </button>
           <button class="go" id="ar" hidden>
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path
@@ -65,13 +58,7 @@
             >Play in my room
           </button>
           <p class="small" id="arNote">Checking this device for AR…</p>
-          <h2>Practice rooms</h2>
-          <div id="rooms"></div>
-          <footer>
-            <button class="text" id="install" hidden>Install the app</button>
-            <button class="text" id="tricks" aria-pressed="true">Trick shots: on</button>
-            <span id="build">Build dev</span>
-          </footer>
+          <button id="roomsOpen">Practice rooms</button>
         </div>
       </main>
 
@@ -86,6 +73,9 @@
           <div id="meter" role="progressbar" aria-label="Scan progress" aria-valuemin="0" aria-valuemax="100">
             <i></i>
           </div>
+          <p class="tip" id="safe" hidden>
+            Clear the floor, have a grown-up nearby, and look up as you walk. The camera picture stays on this phone.
+          </p>
           <button class="go" id="scanGo">This is the floor</button>
           <button class="plain" id="scanX">Stop</button>
           <button class="plain" id="scanWrong">Something’s wrong</button>
@@ -100,6 +90,8 @@
             <div class="count"><b id="strokes">0</b><small id="strokeWord">putts</small></div>
           </div>
           <ol id="dots" aria-hidden="true"></ol>
+        </header>
+        <div class="row">
           <p id="trick" hidden>
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path
@@ -108,16 +100,10 @@
             </svg>
             <span></span>
           </p>
-        </header>
-        <nav aria-label="Game controls">
-          <button class="round" id="change"></button>
-          <button class="round" id="lamp" aria-pressed="true"></button>
-          <button class="round" id="sound"></button>
-          <button class="round" id="wrong"></button>
-          <button class="round" id="quit" aria-label="Leave" title="Leave">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+          <button class="round" id="menuOpen" aria-label="Menu" title="Menu">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h14" /></svg>
           </button>
-        </nav>
+        </div>
         <div id="intro" aria-hidden="true"><small></small><b></b><span></span></div>
         <div class="foot">
           <p class="tip" id="tip" role="status"></p>
@@ -126,7 +112,6 @@
           </div>
           <button class="go" id="playThis" hidden>Play this</button>
           <button class="plain" id="skip" hidden>Skip hole</button>
-          <button class="plain" id="swap" hidden>Swap this hole</button>
         </div>
         <div id="replay" hidden>
           <b>Hole in one, once more</b>
@@ -145,6 +130,61 @@
       <p id="lost" class="tip" role="status" hidden>
         I’ve lost my place. Hold still, then point the phone at the floor you scanned.
       </p>
+
+      <div id="dim" hidden></div>
+      <section id="setup" class="sheet panel" role="dialog" aria-labelledby="setupTitle" hidden>
+        <h2 id="setupTitle" tabindex="-1">Your round</h2>
+        <h3 id="whoLabel">Players</h3>
+        <div id="who" class="seg light" role="group" aria-labelledby="whoLabel">
+          <button id="solo" aria-pressed="true">Just me</button>
+          <button id="partyOpen" aria-pressed="false">Party</button>
+        </div>
+        <button id="partyLine" hidden></button>
+        <h3 id="countLabel">Holes</h3>
+        <div id="count" class="three light" role="group" aria-labelledby="countLabel">
+          <button data-n="4" aria-label="4 holes" aria-pressed="false">4</button>
+          <button data-n="6" aria-label="6 holes" aria-pressed="true">6</button>
+          <button data-n="9" aria-label="9 holes" aria-pressed="false">9</button>
+        </div>
+        <h3 id="levelLabel">Difficulty</h3>
+        <div id="level" class="three light" role="group" aria-labelledby="levelLabel">
+          <button data-n="0" aria-pressed="false">Easy</button>
+          <button data-n="1" aria-pressed="true">Normal</button>
+          <button data-n="2" aria-pressed="false">Tricky</button>
+        </div>
+        <p id="bestLine" hidden></p>
+        <button class="go shut">Done</button>
+      </section>
+
+      <section id="roomPanel" class="sheet panel" role="dialog" aria-labelledby="roomsTitle" hidden>
+        <h2 id="roomsTitle" tabindex="-1">Practice rooms</h2>
+        <div id="rooms"></div>
+        <button class="text shut">Back</button>
+      </section>
+
+      <section id="settings" class="sheet panel" role="dialog" aria-labelledby="settingsTitle" hidden>
+        <h2 id="settingsTitle" tabindex="-1">Settings</h2>
+        <div class="list">
+          <button id="tricks"></button>
+          <button id="sound2"></button>
+          <button id="install" hidden></button>
+        </div>
+        <p class="fine">Scores and settings stay on this phone. <span id="build">Build dev</span></p>
+        <button class="go shut">Done</button>
+      </section>
+
+      <section id="menu" class="sheet panel" role="dialog" aria-labelledby="menuTitle" hidden>
+        <h2 id="menuTitle" tabindex="-1">Paused</h2>
+        <div class="list">
+          <button id="swap" hidden></button>
+          <button id="change"></button>
+          <button id="lamp" aria-pressed="true"></button>
+          <button id="sound"></button>
+          <button id="wrong"></button>
+          <button id="quit"></button>
+        </div>
+        <button class="go shut">Keep playing</button>
+      </section>
 
       <section id="party" class="sheet" aria-labelledby="partyTitle" hidden>
         <h2 id="partyTitle" tabindex="-1">Party</h2>

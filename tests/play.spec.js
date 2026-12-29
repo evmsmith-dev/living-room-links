@@ -1,5 +1,6 @@
 // Opens the real game and plays it: a whole practice round, then AR on a pretend phone.
 import { test, expect } from '@playwright/test';
+import { setup, room, settings, menu, shut } from './ui.js';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, dirname } from 'node:path';
@@ -41,7 +42,7 @@ test('a practice round, putting with a finger', async ({ page }) => {
   test.setTimeout(240_000); // a long putt takes a while without a graphics card
   await page.goto('/');
   await expect(page.locator('#ar')).toBeHidden();
-  await page.getByRole('button', { name: 'Living room' }).click();
+  await room(page, 'Living room');
   await expect(page.locator('#play')).toBeVisible({ timeout: 20_000 });
   await page.waitForTimeout(3000);
   const [x, y] = await page.evaluate(() => {
@@ -71,11 +72,11 @@ test('a practice round, putting with a finger', async ({ page }) => {
 
 test('moving the furniture redesigns the course', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Kitchen' }).click();
+  await room(page, 'Kitchen');
   await expect(page.locator('#play')).toBeVisible({ timeout: 20_000 });
   const paths = () => page.evaluate(() => JSON.stringify(window.lab.S.holes.map((h) => h.path)));
   const before = await paths();
-  await page.getByRole('button', { name: 'Move furniture' }).click();
+  await menu(page, 'Move furniture');
   // the camera steps back first, and a machine without a graphics card needs a while for that
   const camera = () =>
     page.evaluate(() =>
@@ -341,7 +342,7 @@ test('AR: scan a room, play in it, turn the lights off, move a table', async ({ 
     window.phone.room.things[1].z = 0.6;
     window.phone.changeRoom();
   });
-  await page.getByRole('button', { name: 'Scan again' }).click();
+  await menu(page, 'Scan again');
   await lookAround();
   await page.getByRole('button', { name: 'Build my course' }).click();
   await expect(page.locator('#play')).toBeVisible({ timeout: 20_000 });
@@ -437,31 +438,33 @@ test('AR: a real staircase becomes a hole', async ({ page }) => {
 
 test('a hand shows how to putt once, and sound can be turned off', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Bedroom' }).click();
+  await room(page, 'Bedroom');
   await expect(page.locator('#hand')).toBeVisible({ timeout: 15_000 });
   await expect(page.locator('#tip')).toHaveText('Pull back, then let go');
-  await page.getByRole('button', { name: 'Sound is on' }).click();
-  await expect(page.getByRole('button', { name: 'Sound is off' })).toBeVisible();
+  await menu(page, 'Sound');
+  await expect(page.locator('#sound')).toHaveText('Sound Off');
+  await shut(page);
   await tapIn(page);
   await expect(page.locator('#hand')).toBeHidden();
   await page.reload();
-  await page.getByRole('button', { name: 'Bedroom' }).click();
-  await expect(page.getByRole('button', { name: 'Sound is off' })).toBeVisible();
+  await room(page, 'Bedroom');
+  await expect(page.locator('#play')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('#sound')).toHaveText('Sound Off');
   await page.waitForTimeout(4500);
   await expect(page.locator('#hand')).toBeHidden();
 });
 
 test('easy, a saved problem report, and sharing it', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Easy' }).click();
+  await setup(page, 'Easy');
   await page.reload();
-  await expect(page.getByRole('button', { name: 'Easy' })).toHaveAttribute('aria-pressed', 'true');
-  await page.getByRole('button', { name: 'Hallway' }).click();
-  await page.getByRole('button', { name: 'Something’s wrong' }).click({ timeout: 20_000 });
+  await expect(page.locator('#setupLine')).toHaveText('Just me, 6 holes, Easy');
+  await room(page, 'Hallway');
+  await menu(page, 'Something’s wrong');
   await page.getByRole('button', { name: 'The ball did something odd' }).click();
   await expect(page.locator('#reportTitle')).toHaveText('Saved');
   await page.getByRole('button', { name: 'Close' }).click();
-  await page.getByRole('button', { name: 'Leave' }).click();
+  await menu(page, 'Leave the round');
   // it survives closing the game
   await page.reload();
   const download = page.waitForEvent('download');
@@ -478,9 +481,9 @@ test('closing the game keeps the round, and Easy shows where the ball will go', 
   test.setTimeout(300_000);
   await page.goto('/');
   await expect(page.locator('#roundBox')).toBeHidden();
-  await page.getByRole('button', { name: '4 holes' }).click();
-  await page.getByRole('button', { name: 'Easy' }).click();
-  await page.getByRole('button', { name: 'Living room' }).click();
+  await setup(page, '4 holes');
+  await setup(page, 'Easy');
+  await room(page, 'Living room');
   await expect(page.locator('#play')).toBeVisible({ timeout: 30_000 });
   await page.waitForTimeout(2500);
   const [x, y] = await page.evaluate(() => {
@@ -514,6 +517,10 @@ test('closing the game keeps the round, and Easy shows where the ball will go', 
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/best.png` });
   await page.locator('#home').click();
   await expect(page.locator('#roundBox')).toBeHidden();
+  // changing room goes straight to the rooms
+  await expect(page.locator('#roomPanel')).toBeVisible();
+  await shut(page);
+  await expect(page.locator('#setupBest')).toContainText('Your best:');
   await expect(page.locator('#bestLine')).toContainText('Your best for 4 holes on Easy');
 });
 
@@ -524,11 +531,16 @@ test('while scanning, arrows and a hole count show what is still missing', async
   await page.goto('/');
   await page.evaluate(pretendPhone);
   await page.evaluate(() => (document.getElementById('ar').hidden = false));
-  await page.getByRole('button', { name: '9 holes' }).click();
+  await setup(page, '9 holes');
   await page.getByRole('button', { name: 'Play in my room' }).click();
   await page.evaluate(() => window.phone.stand(-1.6, 1.2, -1.2, 0.4));
   await page.waitForTimeout(1000);
+  // the safety note shows until the floor is found, and the color key only after that
+  await expect(page.locator('#safe')).toBeVisible();
+  await expect(page.locator('#key')).toBeHidden();
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/safe.png` });
   await page.getByRole('button', { name: 'This is the floor' }).click();
+  await expect(page.locator('#safe')).toBeHidden();
   for (const at of [
     [-1.4, 0.8],
     [-1, 0.4],
@@ -570,8 +582,8 @@ test('while scanning, arrows and a hole count show what is still missing', async
 test('a hole can be swapped, a trick wins a star, and a hole in one is shown again', async ({ page }) => {
   test.setTimeout(300_000);
   await page.goto('/');
-  await page.getByRole('button', { name: '4 holes' }).click();
-  await page.getByRole('button', { name: 'Living room' }).click();
+  await setup(page, '4 holes');
+  await room(page, 'Living room');
   await expect(page.locator('#play')).toBeVisible({ timeout: 30_000 });
   const holes = () => page.evaluate(() => window.lab.S.holes.map((h) => JSON.stringify([h.name, h.tee, h.cup])));
   const before = await holes();
@@ -587,7 +599,7 @@ test('a hole can be swapped, a trick wins a star, and a hole in one is shown aga
   expect(await page.evaluate(() => window.lab.S.holes.filter((h) => h.trick).length)).toBeGreaterThan(1);
   if (process.env.SHOTS) await page.waitForTimeout(3500);
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/trick.png` });
-  await page.locator('#swap').click();
+  await menu(page, 'Swap this hole');
   await expect.poll(async () => (await holes())[0] !== before[0], { timeout: 40_000 }).toBe(true);
   expect((await holes()).slice(1)).toEqual(before.slice(1));
   await expect(page.locator('#play')).toBeVisible();
@@ -601,7 +613,6 @@ test('a hole can be swapped, a trick wins a star, and a hole in one is shown aga
     Object.assign(S.ball, { x: p[0], z: p[1] });
   });
   await tapIn(page);
-  await expect(page.locator('#swap')).toBeHidden(); // too late to swap now
   await expect(page.locator('#trick')).toHaveText('Trick shot done!', { timeout: 60_000 });
   // It may have taken more than one putt, so make sure of the hole in one
   await page.waitForFunction(() => ['done', 'replay'].includes(window.lab.S.phase), null, { timeout: 60_000 });
@@ -614,7 +625,17 @@ test('a hole can be swapped, a trick wins a star, and a hole in one is shown aga
   await expect(page.locator('#replay')).toBeHidden();
   await expect(page.locator('#doneText')).toContainText('a star for the trick shot');
   await page.locator('#next').click();
+  await expect(page.locator('#holeNo')).toHaveText('2');
+  await expect(page.locator('#tip')).toContainText('swap it in the menu');
+  await page.locator('#menuOpen').click();
   await expect(page.locator('#swap')).toBeVisible();
+  await shut(page);
+  await page.evaluate(() => (window.lab.S.strokes = 1));
+  await page.locator('#menuOpen').click();
+  await expect(page.locator('#swap')).toBeHidden(); // too late to swap now
+  await expect(page.locator('#quit')).toBeVisible();
+  await shut(page);
+  await page.evaluate(() => (window.lab.S.strokes = 0));
   await finishRound(page, 1);
   await expect(page.locator('#bestNote')).toContainText(/Trick shots: \d of \d/);
   await expect(page.locator('#rows tr').first()).toContainText('★');
@@ -624,14 +645,14 @@ test('a hole can be swapped, a trick wins a star, and a hole in one is shown aga
 test('trick shots can be turned off, and stay off', async ({ page }) => {
   test.setTimeout(200_000);
   await page.goto('/');
-  await page.getByRole('button', { name: 'Trick shots: on' }).click();
+  await settings(page, 'Trick shots');
   await page.reload();
-  await expect(page.locator('#tricks')).toHaveText('Trick shots: off');
-  await page.getByRole('button', { name: '4 holes' }).click();
-  await page.getByRole('button', { name: 'Living room' }).click();
+  await expect(page.locator('#tricks')).toHaveText('Trick shots Off');
+  await setup(page, '4 holes');
+  await room(page, 'Living room');
   await expect(page.locator('#play')).toBeVisible({ timeout: 30_000 });
   // a swapped hole comes with a trick, which must stay hidden too
-  await page.locator('#swap').click();
+  await menu(page, 'Swap this hole');
   await expect(page.locator('#play')).toBeHidden();
   await expect(page.locator('#play')).toBeVisible({ timeout: 40_000 });
   await page.evaluate(() => (window.lab.S.holes[0].trick = { id: 'air', need: 0 }));
@@ -640,6 +661,49 @@ test('trick shots can be turned off, and stay off', async ({ page }) => {
   await expect(page.locator('#rows')).not.toContainText('★');
   await expect(page.locator('#bestNote')).not.toContainText('Trick');
   await page.locator('#home').click();
-  await page.getByRole('button', { name: 'Trick shots: off' }).click();
-  await expect(page.locator('#tricks')).toHaveText('Trick shots: on');
+  await shut(page);
+  await settings(page, 'Trick shots');
+  await expect(page.locator('#tricks')).toHaveText('Trick shots On');
+});
+
+test('panels open and close every way, and the menu pauses the ball', async ({ page }) => {
+  test.setTimeout(150_000);
+  await page.goto('/');
+  for (const [button, panel] of [
+    ['#setupOpen', '#setup'],
+    ['#roomsOpen', '#roomPanel'],
+    ['#settingsOpen', '#settings'],
+  ]) {
+    await page.locator(button).click();
+    await expect(page.locator(panel)).toBeVisible();
+    await expect(page.locator(`${panel} h2`)).toBeFocused();
+    await page.waitForTimeout(350);
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/panel${panel.replace('#', '-')}.png` });
+    await page.mouse.click(200, 60); // beside the panel
+    await expect(page.locator(panel)).toBeHidden();
+    await expect(page.locator('#dim')).toBeHidden();
+    // opening it again straight after closing works too
+    await page.locator(button).click();
+    await page.keyboard.press('Escape');
+    await expect(page.locator(panel)).toBeHidden();
+  }
+  await room(page, 'Living room');
+  await expect(page.locator('#play')).toBeVisible({ timeout: 30_000 });
+  // a long putt, paused partway
+  const at = () => page.evaluate(() => [window.lab.S.ball.x, window.lab.S.ball.z, window.lab.S.ball.moving]);
+  await page.evaluate(() => {
+    const { S, putt } = window.lab,
+      [a, b] = [S.holes[0].path[0], S.holes[0].path[8]];
+    putt(Math.atan2(b[0] - a[0], b[1] - a[1]), 0.6);
+  });
+  await page.waitForTimeout(150);
+  await page.locator('#menuOpen').click();
+  await page.waitForTimeout(400);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/panel-menu.png` });
+  const held = await at();
+  expect(held[2]).toBe(true);
+  await page.waitForTimeout(700);
+  expect(await at()).toEqual(held);
+  await page.getByRole('button', { name: 'Keep playing' }).click();
+  await expect.poll(async () => (await at())[0] !== held[0], { timeout: 15_000 }).toBe(true);
 });

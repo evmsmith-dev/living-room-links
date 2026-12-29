@@ -55,11 +55,11 @@ Rolling, drops and steps follow real gravity and friction. Hitting a rail costs 
 - **Scanning guide:** arrows on the floor point to parts you haven't scanned, and a note says how many good holes fit so far.
 - **Practice rooms:** any device. Drag the furniture and the course changes around it.
 
-Choose **Easy**, **Normal** or **Tricky** on the start screen. Easy has wider lanes, bigger cups and less in the way. Tricky has narrower lanes, more hidden cups and extra walls. On Easy, a dotted line shows where the ball will roll and bounce for the first second or so. It turns yellow when the putt would go in.
+Tap **Change** on the start screen to choose **Easy**, **Normal** or **Tricky**. Easy has wider lanes, bigger cups and less in the way. Tricky has narrower lanes, more hidden cups and extra walls. On Easy, a dotted line shows where the ball will roll and bounce for the first second or so. It turns yellow when the putt would go in.
 
-Most holes have a **trick shot**, such as bouncing in off a wall. Doing it wins a star, which doesn't change your score. The game only offers a trick that a simulated putt has managed on that hole. To play without them, tap **Trick shots: on** at the bottom of the start screen. A hole in one is shown again in slow motion.
+Most holes have a **trick shot**, such as bouncing in off a wall. Doing it wins a star, which doesn't change your score. The game only offers a trick that a simulated putt has managed on that hole. To play without them, open **Settings**, at the top of the start screen, and tap **Trick shots**. A hole in one is shown again in slow motion.
 
-If you don't like a hole, tap **Swap this hole** before the first putt.
+If you don't like a hole, open the menu and tap **Swap this hole** before the first putt. The menu also pauses the game, moves furniture or scans again, and turns off the sound.
 
 If you close the game partway through a solo round, **Carry on** picks it up for the next day. In your own room you scan again, and get new holes for the rest. The game also remembers your best solo score for each level and number of holes.
 
@@ -69,7 +69,7 @@ Clear the floor, play with a grown-up nearby, and look up when you walk.
 
 ## Party
 
-Two to six people take turns on one phone, in your room or a practice room. Choose **Party** on the start screen, type everyone's names and tap a ball to change its color.
+Two to six people take turns on one phone, in your room or a practice room. Tap **Change** on the start screen, choose **Party**, type everyone's names and tap a ball to change its color.
 
 - Pass the phone after each hole or after each putt.
 - Fewest putts wins. Whoever did best on the last hole tees off first, and a tie shares the place.
@@ -89,9 +89,9 @@ To replay a report: `npm run report -- living-room-links-report.txt`
 
 ## Install it like an app
 
-On Android, open the site in Chrome and tap **Install the app** on the start screen. It gets its own icon and then works offline, including AR.
+On Android, open the site in Chrome and tap **Install the app** in **Settings**. It gets its own icon and then works offline, including AR.
 
-Each published build gets its own offline cache, named after the contents of its files. The new build downloads in the background and waits. The start screen offers **Update**, so nobody is switched in the middle of a round, and the old cache is then deleted. A build that changes nothing in the game, such as a README edit, doesn't ask anyone to update. The start screen shows the GitHub build number.
+Each published build gets its own offline cache, named after the contents of its files. The new build downloads in the background and waits. The start screen offers **Update**, so nobody is switched in the middle of a round, and the old cache is then deleted. A build that changes nothing in the game, such as a README edit, doesn't ask anyone to update. **Settings** shows the GitHub build number.
 
 ## Tests and publishing
 

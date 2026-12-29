@@ -1,5 +1,6 @@
 // Plays whole parties in the browser.
 import { test, expect } from '@playwright/test';
+import { setup, party, room, menu } from './ui.js';
 
 test.beforeEach(async ({ page }) => {
   page.on('pageerror', (e) => {
@@ -8,7 +9,7 @@ test.beforeEach(async ({ page }) => {
   await page.goto('/');
 });
 const setUp = async (page, names, per = 'After each hole') => {
-  await page.getByRole('button', { name: 'Party', exact: true }).click();
+  await party(page);
   for (let i = 2; i < names.length; i++) await page.getByRole('button', { name: 'Add a player' }).click();
   for (const [i, n] of names.entries()) await page.getByLabel(`Player ${i + 1}’s name`).fill(n);
   await page.getByRole('button', { name: per }).click();
@@ -36,10 +37,10 @@ const score = (page, strokes) =>
 
 test('three players, passing after each hole, to a winner', async ({ page }) => {
   test.setTimeout(180_000);
-  await page.getByRole('button', { name: '4 holes' }).click();
+  await setup(page, '4 holes');
   await setUp(page, ['Ava', 'Ben', 'Mia']);
   await expect(page.locator('#partyLine')).toContainText('Ava, Ben, Mia');
-  await page.getByRole('button', { name: 'Living room' }).click();
+  await room(page, 'Living room');
   await expect(page.locator('#passWord')).toHaveText('First up', { timeout: 30_000 });
   if (process.env.SHOTS)
     await page.waitForTimeout(900).then(() => page.screenshot({ path: `${process.env.SHOTS}/party-pass.png` }));
@@ -81,7 +82,7 @@ test('three players, passing after each hole, to a winner', async ({ page }) => 
 
 test('passing after each putt, with the 8 stroke limit', async ({ page }) => {
   await setUp(page, ['Ava', 'Ben'], 'After each putt');
-  await page.getByRole('button', { name: 'Kitchen' }).click();
+  await room(page, 'Kitchen');
   const soft = () =>
     page.evaluate(() => {
       const { S, putt } = window.lab,
@@ -115,7 +116,7 @@ test('passing after each putt, with the 8 stroke limit', async ({ page }) => {
 
 test('a putt can bump another ball, even into the cup', async ({ page }) => {
   await setUp(page, ['Ava', 'Ben'], 'After each putt');
-  await page.getByRole('button', { name: 'Bedroom' }).click();
+  await room(page, 'Bedroom');
   // Puts a ball on the way to the cup, this far from it
   const place = (seat, far) =>
     page.evaluate(
@@ -147,7 +148,7 @@ test('a putt can bump another ball, even into the cup', async ({ page }) => {
 });
 
 test('names are checked, colors never clash, and ending asks first', async ({ page }) => {
-  await page.getByRole('button', { name: 'Party', exact: true }).click();
+  await party(page);
   await page.getByLabel('Player 1’s name').fill('Ava');
   await page.getByLabel('Player 2’s name').fill('ava');
   await page.getByRole('button', { name: 'Pick where to play' }).click();
@@ -162,24 +163,24 @@ test('names are checked, colors never clash, and ending asks first', async ({ pa
   await page.getByRole('button', { name: 'Pick where to play' }).click();
   await expect(page.locator('#partyLine')).toContainText('6 players');
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/party-start.png` });
-  await page.getByRole('button', { name: 'Bedroom' }).click();
+  await room(page, 'Bedroom');
   await page.getByRole('button', { name: 'I’m ready' }).click();
-  await page.getByRole('button', { name: 'Leave' }).click();
+  await menu(page, 'Leave the round');
   await page.getByRole('button', { name: 'Keep playing' }).click();
   await expect(page.locator('#play')).toBeVisible();
-  await page.getByRole('button', { name: 'Leave' }).click();
+  await menu(page, 'Leave the round');
   await page.getByRole('button', { name: 'End the party' }).last().click();
   await expect(page.locator('#start')).toBeVisible();
   // playing alone afterwards is unchanged
-  await page.getByRole('button', { name: 'Just me' }).click();
-  await page.getByRole('button', { name: 'Kitchen' }).click();
+  await setup(page, 'Just me');
+  await room(page, 'Kitchen');
   await expect(page.locator('#pass')).toBeHidden();
   await expect(page.locator('#par')).toHaveText(/^Par \d$/);
   expect(await page.evaluate(() => Object.keys(localStorage).join())).not.toContain('party');
 });
 
 test('the scorecard fits on one screen', async ({ page }) => {
-  await page.getByRole('button', { name: 'Living room' }).click();
+  await room(page, 'Living room');
   await expect(page.locator('#play')).toBeVisible({ timeout: 30_000 });
   for (const [width, height] of [
     [390, 760],
@@ -219,7 +220,9 @@ test('the scorecard fits on one screen', async ({ page }) => {
   }
 });
 
-test('the start screen fits without scrolling, whatever it has to say', async ({ page }) => {
+test('the start screen and every panel fit without scrolling, whatever they have to say', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' }); // so nothing is measured on the move
+  await page.reload();
   for (const [width, height] of [
     [412, 798],
     [390, 760],
@@ -232,32 +235,46 @@ test('the start screen fits without scrolling, whatever it has to say', async ({
       const box = await page.evaluate((state) => {
         const $ = (id) => document.getElementById(id);
         $('ar').hidden = false;
+        $('roomsOpen').classList.remove('go');
         $('arNote').textContent =
           state === 'full'
             ? 'AR stops when the screen locks or another app opens. Tap Play in my room and scan again to carry on from hole 10.'
-            : 'Clear the floor, have a grown-up nearby, and look up as you walk. The camera picture stays on this phone.';
-        $('bestLine').hidden = state === 'party';
-        $('bestLine').textContent = 'Your best for 9 holes on Normal: 12 under par';
-        $('partyLine').hidden = state !== 'party';
-        $('partyLine').textContent = 'Asher, Dad, Mia  Edit';
-        $('install').hidden = state === 'plain';
+            : '';
+        $('setupLine').textContent = state === 'party' ? 'Party of 6, 9 holes, Normal' : 'Just me, 9 holes, Normal';
+        $('setupBest').hidden = false;
+        $('setupBest').textContent =
+          state === 'party' ? 'Asher, Dad, Mia, Grandma Jo, Ben, Christopher' : 'Your best: 12 under par';
         for (const id of ['updateBox', 'roundBox', 'reportBox']) $(id).hidden = state === 'plain';
         $('updateBox').hidden = state !== 'party';
         $('roundBox').firstElementChild.textContent = 'You played 8 of 9 holes in the living room.';
         const b = document.querySelector('.board'),
           words = [...document.querySelectorAll('.title > *')].map((q) => q.getBoundingClientRect().bottom),
-          r = b.getBoundingClientRect(),
-          last = $('build').getBoundingClientRect();
+          r = b.getBoundingClientRect();
         return {
           scroll: b.scrollHeight - b.clientHeight,
           clear: r.top > Math.max(...words) + 4,
-          bottom: last.bottom <= innerHeight,
+          bottom: $('roomsOpen').getBoundingClientRect().bottom <= innerHeight,
           wide: b.scrollWidth - b.clientWidth,
         };
       }, state);
       if (process.env.SHOTS)
         await page.screenshot({ path: `${process.env.SHOTS}/start-${width}x${height}-${state}.png` });
       expect.soft(box, `${state} on ${width} by ${height}`).toEqual({ scroll: 0, clear: true, bottom: true, wide: 0 });
+    }
+    for (const id of ['setup', 'roomPanel', 'settings', 'menu']) {
+      const over = await page.evaluate((id) => {
+        const $ = (q) => document.getElementById(q);
+        // everything it could ever show
+        for (const q of ['bestLine', 'partyLine', 'install', 'swap', 'change']) $(q).hidden = false;
+        $('bestLine').textContent = 'Your best for 9 holes on Normal: 12 under par';
+        $('partyLine').textContent = 'Asher, Dad, Mia  Change';
+        const el = $(id);
+        el.hidden = false;
+        const o = [el.scrollHeight - el.clientHeight, el.scrollWidth - el.clientWidth];
+        el.hidden = true;
+        return o;
+      }, id);
+      expect.soft(over, `${id} on ${width} by ${height}`).toEqual([0, 0]);
     }
   }
 });

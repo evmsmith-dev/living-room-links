@@ -52,10 +52,15 @@ const S = {
 const cam = { az: 0.6, el: 0.85, dist: 2.1, to: new THREE.Vector3(), now: new THREE.Vector3() };
 
 function screen(name) {
+  shutPanel(true);
   for (const s of ['start', 'scan', 'play', 'done', 'card', 'party', 'pass', 'ask', 'what', 'report'])
     $(s).hidden = !(s === name || (s === 'play' && name === 'move'));
 }
 const ICONS = {
+  star: 'M12 3.200l2.700 5.600 6.100.8-4.500 4.200 1.200 6.100L12 16.900l-5.500 3 1.200-6.100-4.500-4.200 6.100-.8z',
+  swap: 'M4 8h13l-3-3M20 16H7l3 3',
+  leave: 'M6 6l12 12M18 6L6 18',
+  install: 'M12 4v11M7.500 11l4.500 4.500 4.500-4.500M5 20h14',
   move: 'M4 11V8a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3v3M4 11a2 2 0 0 1 2 2v2h12v-2a2 2 0 1 1 3 1.7V19H3v-4.300A2 2 0 0 1 4 11zM6 19v2M18 19v2',
   scan: 'M7 3H4a1 1 0 0 0-1 1v3M17 3h3a1 1 0 0 1 1 1v3M7 21H4a1 1 0 0 1-1-1v-3M17 21h3a1 1 0 0 0 1-1v-3M3 12h18',
   problem: 'M4 5h16v11h-8l-5 4v-4H4zM12 8v3M12 13.200v.1',
@@ -67,11 +72,60 @@ const ICONS = {
   quiet: 'M4 9.500v5h3.500L12 18.500v-13L7.500 9.500zM16 9.500l5 5M21 9.500l-5 5',
 };
 // An icon button still says its name to screen readers, and on a long press
-function icon(id, name, label) {
+// With a state, such as On, it's a row in a menu and shows its name
+function icon(id, name, label, state) {
   const b = $(id);
   b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[name]}"/></svg>`;
-  b.ariaLabel = b.title = label;
+  if (state === undefined) {
+    b.ariaLabel = b.title = label;
+    return;
+  }
+  const em = document.createElement('em');
+  em.textContent = state;
+  b.append(label, ' ', em);
 }
+// ---- Panels that slide up over the screen ----
+let panel = null,
+  watcher = null;
+function openPanel(id) {
+  shutPanel(true);
+  panel = id;
+  $('dim').hidden = $(id).hidden = false;
+  $(id).querySelector('h2').focus({ preventScroll: true });
+  // the phone's Back button closes it, instead of leaving the game
+  if ('CloseWatcher' in window) {
+    watcher = new CloseWatcher();
+    watcher.onclose = () => shutPanel();
+  }
+}
+function shutPanel(now) {
+  if (!panel) return;
+  const el = $(panel);
+  panel = null;
+  watcher?.destroy();
+  watcher = null;
+  const gone = () => {
+    if (!el.classList.contains('going')) return; // opened again meanwhile
+    el.classList.remove('going');
+    $('dim').classList.remove('going');
+    el.hidden = true;
+    $('dim').hidden = !panel;
+  };
+  el.classList.add('going');
+  $('dim').classList.add('going');
+  if (now || W.calm) gone();
+  else setTimeout(gone, 190);
+}
+$('dim').onclick = () => shutPanel();
+for (const b of document.querySelectorAll('.panel .shut')) b.onclick = () => shutPanel();
+addEventListener('keydown', (e) => e.key === 'Escape' && shutPanel());
+for (const [button, id] of [
+  ['setupOpen', 'setup'],
+  ['roomsOpen', 'roomPanel'],
+  ['settingsOpen', 'settings'],
+  ['menuOpen', 'menu'],
+])
+  $(button).onclick = () => openPanel(id);
 let tipT;
 function tip(text, ms = Math.max(5000, text.length * 75)) {
   $('tip').textContent = text;
@@ -124,8 +178,7 @@ function startHole(i) {
   $('holeNo').textContent = S.at + 1;
   $('holeName').textContent = h.name;
   $('par').textContent = `Par ${h.par}`;
-  icon('change', S.eyes ? 'scan' : 'move', S.eyes ? 'Scan again' : 'Move furniture');
-  $('change').hidden = $('playThis').hidden = false;
+  icon('change', S.eyes ? 'scan' : 'move', S.eyes ? 'Scan again' : 'Move furniture', '');
   $('playThis').hidden = true;
   $('dots').replaceChildren(
     ...Array.from({ length: Math.max(S.holes.length, S.at + 1) }, (_, k) => {
@@ -149,6 +202,7 @@ const canSwap = () =>
   S.phase === 'aim' && !S.aim && !S.strokes && !S.ball.moving && (!S.party || S.party.seats.every((q) => !q.strokes));
 $('swap').onclick = async () => {
   if (!canSwap()) return;
+  shutPanel(true);
   const at = S.at,
     holes = S.holes;
   S.phase = 'build';
@@ -185,7 +239,7 @@ try {
 }
 const trickOf = (h) => (tricksOn && h.trick) || null;
 const showTricksOn = () => {
-  $('tricks').textContent = `Trick shots: ${tricksOn ? 'on' : 'off'}`;
+  icon('tricks', 'star', 'Trick shots', tricksOn ? 'On' : 'Off');
   $('tricks').ariaPressed = tricksOn;
 };
 $('tricks').onclick = () => {
@@ -263,6 +317,8 @@ function runReplay(dt) {
     left = P.fell - P.t;
   P.t += dt * (left > 1.2 ? 0.9 : left > 0 ? 0.35 : 0.6);
   while (P.i < P.tape.length - 2 && P.tape[P.i + 1].t <= P.t) P.i++;
+  // time spent paused isn't worth watching
+  if (P.tape[P.i + 1].t - P.tape[P.i].t > 0.5) P.t = Math.max(P.t, P.tape[P.i + 1].t);
   const a = P.tape[P.i],
     z = P.tape[P.i + 1],
     k = Math.max(0, Math.min(1, (P.t - a.t) / (z.t - a.t || 1))),
@@ -276,6 +332,17 @@ function runReplay(dt) {
   Object.assign(P.b, { in: P.b.in || z.in, over: a.over, tube: a.tube });
   if (P.t >= P.tape.at(-1).t) endReplay();
 }
+// Swapping lives in the menu, so say so once, on somebody's second hole
+function swapTip() {
+  if (S.at !== 1) return '';
+  try {
+    if (localStorage.getItem('links-swap-tip')) return '';
+    localStorage.setItem('links-swap-tip', '1');
+  } catch {
+    return '';
+  }
+  return ' Don’t like this hole? You can swap it in the menu.';
+}
 function welcome() {
   const h = S.holes[S.at];
   banner(`Hole ${S.at + 1}`, h.name, `Par ${h.par}`);
@@ -283,7 +350,8 @@ function welcome() {
     (S.at === 0 && S.holes.length < S.count ? `There’s room for ${S.holes.length} different holes here. ` : '') +
       h.why +
       ' ' +
-      (h.kind === 'gauntlet' && !h.hidden ? '' : PART[h.feature] || WORLD[h.theme](h.tint)),
+      (h.kind === 'gauntlet' && !h.hidden ? '' : PART[h.feature] || WORLD[h.theme](h.tint)) +
+      swapTip(),
   );
 }
 
@@ -305,6 +373,7 @@ function dealHole(h) {
   passPhone('First up');
 }
 function passPhone(word = 'Pass to') {
+  shutPanel(true);
   const P = S.party,
     p = P.players[me()],
     seat = P.seats[me()];
@@ -564,6 +633,7 @@ function drawCrew(focus = -1) {
   if (focus >= 0) $('people').children[focus].querySelector('input').focus();
 }
 function drawWho() {
+  showBest();
   $('solo').ariaPressed = !crew.on;
   $('partyOpen').ariaPressed = crew.on;
   $('partyLine').hidden = !crew.on;
@@ -742,7 +812,7 @@ function buildRoom(quiet) {
   return design(quiet);
 }
 function lampLabel() {
-  icon('lamp', W.things.night ? 'lampOff' : 'lampOn', W.things.night ? 'Lights off' : 'Lights on');
+  icon('lamp', W.things.night ? 'lampOff' : 'lampOn', 'Lights', W.things.night ? 'Off' : 'On');
   $('lamp').ariaPressed = !W.things.night;
 }
 function menu() {
@@ -828,6 +898,8 @@ $('ar').onclick = async () => {
   document.body.classList.add('ar');
   S.phase = 'find';
   screen('scan');
+  $('safe').hidden = false;
+  $('key').hidden = true;
   meter(0);
   $('scanGo').textContent = 'This is the floor';
 };
@@ -841,6 +913,8 @@ $('scanGo').onclick = () => {
   if (S.phase === 'find') {
     if (!S.eyes.setFloor()) return;
     S.phase = 'scan';
+    $('safe').hidden = true;
+    $('key').hidden = false;
     sound.blip(6);
     $('scanGo').textContent = 'Build my course';
     return;
@@ -1053,6 +1127,13 @@ function showBest() {
   const best = crew.on ? null : bestFor(S.level, S.count);
   $('bestLine').hidden = best === null;
   $('bestLine').textContent = `Your best for ${S.count} holes on ${LEVEL[S.level]}: ${versusPar(best || 0)}`;
+  // the whole setup in one line, on the start screen
+  $('setupLine').textContent =
+    `${crew.on ? `Party of ${crew.people.length}` : 'Just me'}, ${S.count} holes, ${LEVEL[S.level]}`;
+  $('setupBest').hidden = !crew.on && best === null;
+  $('setupBest').textContent = crew.on
+    ? crew.people.map((p) => p.name).join(', ')
+    : `Your best: ${versusPar(best || 0)}`;
 }
 $('roundGo').onclick = () => {
   const r = lastRound();
@@ -1072,6 +1153,7 @@ function offerReport() {
   $('reportBox').hidden = !report;
 }
 $('wrong').onclick = $('scanWrong').onclick = () => {
+  shutPanel();
   $('reportTitle').textContent = 'What went wrong?';
   $('reportText').textContent =
     'This saves the shape and colors of the room as small squares, so the problem can be found. It has no photos and no names.';
@@ -1397,7 +1479,7 @@ function hit() {
   tip('');
 }
 addEventListener('keydown', (e) => {
-  if (S.phase !== 'aim' || e.target.closest?.('button')) return;
+  if (S.phase !== 'aim' || panel || e.target.closest?.('button')) return;
   const k = S.keys;
   const d = { ArrowLeft: [0.06, 0], ArrowRight: [-0.06, 0], ArrowUp: [0, 0.05], ArrowDown: [0, -0.05] }[e.key];
   if (d) {
@@ -1451,7 +1533,10 @@ $('level').onclick = (e) => {
     // not remembered, but still chosen
   }
 };
-icon('wrong', 'problem', 'Something’s wrong');
+icon('wrong', 'problem', 'Something’s wrong', '');
+icon('swap', 'swap', 'Swap this hole', '');
+icon('quit', 'leave', 'Leave the round', '');
+icon('install', 'install', 'Install the app', '');
 // A little floor plan of each practice room
 function plan(r) {
   const c = document.createElement('canvas'),
@@ -1492,12 +1577,14 @@ ROOMS.forEach((r, i) => {
   $('rooms').append(b);
 });
 $('lamp').onclick = () => {
+  shutPanel();
   W.things.night = !W.things.night;
   lampLabel();
   sound.blip(W.things.night ? 0 : 8);
   if (W.things.night) tip('In the dark, fireflies show the way to the cup.', 5000);
 };
 $('change').onclick = () => {
+  shutPanel(true);
   if (S.eyes) {
     W.clearHole();
     W.hideBehind(null);
@@ -1513,7 +1600,6 @@ $('change').onclick = () => {
   S.aim = null;
   W.aimArrow(S.ball, null);
   screen('move');
-  $('change').hidden = true;
   $('playThis').hidden = false;
   $('skip').hidden = true;
   tip('Drag any piece of furniture. The course redesigns itself around it.', 0);
@@ -1527,10 +1613,10 @@ try {
 }
 const setSound = () => {
   sound.mute(quiet);
-  icon('sound', quiet ? 'quiet' : 'loud', quiet ? 'Sound is off' : 'Sound is on');
+  for (const id of ['sound', 'sound2']) icon(id, quiet ? 'quiet' : 'loud', 'Sound', quiet ? 'Off' : 'On');
 };
 setSound();
-$('sound').onclick = () => {
+$('sound').onclick = $('sound2').onclick = () => {
   quiet = !quiet;
   setSound();
   sound.blip(8);
@@ -1544,6 +1630,7 @@ $('skip').onclick = () => finish(true);
 const leave = () => (S.eyes ? leaveAR() : menu());
 // Ending a party affects everyone, so check first
 $('quit').onclick = () => {
+  shutPanel();
   if (!S.party) return leave();
   $('ask').hidden = false;
   $('askStay').focus({ preventScroll: true });
@@ -1560,7 +1647,11 @@ $('again').onclick = () => {
   if (S.party) Object.assign(S.party, { order: null, stats: S.party.players.map(noStats) });
   startHole(0);
 };
-$('home').onclick = leave;
+$('home').onclick = () => {
+  const inRoom = S.eyes;
+  leave();
+  if (!inRoom) openPanel('roomPanel');
+};
 
 const RESULT = (strokes, n) =>
   strokes === 1
@@ -1789,7 +1880,7 @@ export function tick(ms, frame) {
   const b = S.ball,
     h = S.holes[S.at];
   if (S.phase === 'aim' || S.phase === 'roll') {
-    if (S.phase === 'aim') {
+    if (S.phase === 'aim' && !panel) {
       wake(h, b, t);
       if (b.moving) {
         S.phase = 'roll';
@@ -1799,7 +1890,9 @@ export function tick(ms, frame) {
     }
     const near = others(),
       balls = [b, ...near.map((q) => q.ball)];
-    if (balls.some((q) => q.moving)) {
+    if (panel)
+      sound.rolling(0, 0); // paused
+    else if (balls.some((q) => q.moving)) {
       const wasAir = b.air;
       // Slow down for the last few inches, when it might just drop
       const c = Math.hypot(b.x - h.cup[0], b.z - h.cup[1]),
@@ -1886,6 +1979,8 @@ export function tick(ms, frame) {
     $('play').classList.remove('replaying');
   }
   if ($('swap').hidden === canSwap()) $('swap').hidden = !canSwap();
+  const redo = S.phase === 'aim' && !S.ball.moving;
+  if ($('change').hidden === redo) $('change').hidden = !redo;
   W.updateWorld(dt, again ? S.show.t : t, S.phase === 'menu' ? null : again ? S.show.b : b);
   if (b) {
     eyeCam().getWorldPosition(eye);
@@ -1915,8 +2010,9 @@ W.renderer.setAnimationLoop(tick);
 canAR().then((ok) => {
   $('ar').hidden = !ok;
   if (S.phase === 'menu') offerRound();
+  $('roomsOpen').classList.toggle('go', !ok); // without AR, practice rooms are the way to play
   $('arNote').textContent = ok
-    ? 'Clear the floor, have a grown-up nearby, and look up as you walk. The camera picture stays on this phone.'
+    ? ''
     : window.top !== window
       ? 'This preview can’t use the camera. Try a practice room here. Your own room works once the game is on its own site.'
       : 'To play in your own room, open the game in Chrome on an Android phone that supports AR.';

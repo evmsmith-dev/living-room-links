@@ -893,12 +893,6 @@ header {
 #dots .now {
   background: var(--ball);
 }
-nav {
-  align-self: flex-end;
-  display: grid;
-  gap: 10px;
-  margin-top: 14px;
-}
 .round {
   pointer-events: auto;
   width: 48px;
@@ -981,10 +975,6 @@ nav {
   color: var(--ink);
   fill: currentColor;
 }
-#swap {
-  min-height: 44px;
-  font-size: 16px;
-}
 #replay:not([hidden]) {
   position: absolute;
   inset: auto 14px 22px;
@@ -1003,9 +993,8 @@ nav {
 #replay button {
   pointer-events: auto;
 }
-#play.replaying > nav,
-#play.replaying > .foot,
-#play.replaying #trick {
+#play.replaying > .row,
+#play.replaying > .foot {
   visibility: hidden;
 }
 #intro {
@@ -1116,89 +1105,90 @@ tr.total td {
   border-top: 3px solid var(--cobalt);
   font-weight: 700;
 }
-/* The start screen fits a phone without scrolling: the smaller the screen, the less decoration */
+/* ---- The start screen: one thing to do, and the course behind it ---- */
 #updateBox:not([hidden]) ~ #roundBox,
 #updateBox:not([hidden]) ~ #reportBox,
 #roundBox:not([hidden]) ~ #reportBox {
   display: none; /* one message at a time */
 }
-#rooms canvas {
-  object-fit: cover;
+.title {
+  position: relative;
+  padding: 22px 20px 80px;
+  background: linear-gradient(#14297cf5, #1f3fb8d0 55%, #1f3fb800);
+}
+.title h1 {
+  font-size: clamp(34px, 10.2vw, 54px);
+  padding-right: 56px;
+}
+.title p {
+  margin-top: 8px;
+  font-size: 16px;
+}
+#settingsOpen {
+  position: absolute;
+  top: 18px;
+  right: 16px;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #ffffff29;
+  color: var(--chalk);
+  pointer-events: auto;
 }
 .board {
-  max-height: 100%;
   flex: none;
+  max-height: 100%;
   overflow-y: auto; /* only with very large text */
+  gap: 14px;
+  padding: 18px 18px 22px;
+  border-radius: 24px 24px 0 0;
 }
-@media (max-height: 960px) {
-  .title {
-    /* the fade runs on behind the panel when space is short */
-    padding: 18px 20px 72px;
-    margin-bottom: -60px;
-    background: linear-gradient(#14297cf5, #1f3fb8e6 60%, #1f3fb800);
-  }
-  .title h1 {
-    font-size: clamp(32px, 9.6vw, 52px);
-  }
-  .title p {
-    margin-top: 6px;
-    font-size: 16px;
-  }
-  .board {
-    gap: 8px;
-    padding: 14px 16px 6px;
-  }
-  .board .small {
-    font-size: 14px;
-    line-height: 1.35;
-  }
-  .seg:not(.light),
-  .three {
-    padding: 3px;
-  }
-  .seg:not(.light) button,
-  .three button {
-    min-height: 44px;
-    padding-block: 4px;
-  }
-  .board .go {
-    min-height: 54px;
-    margin-bottom: 4px;
-  }
-  .board h2 {
-    margin-top: 0;
-    font-size: 16px;
-  }
-  #rooms canvas {
-    aspect-ratio: 1.6;
-    margin-bottom: 4px;
-  }
-  .board footer {
-    min-height: 24px;
-  }
+.board .small:empty {
+  display: none;
 }
-@media (max-height: 700px) and (min-height: 521px) {
-  .title {
-    padding: 14px 20px 60px;
-    margin-bottom: -52px;
-  }
-  .title h1 {
-    font-size: 30px;
-  }
-  .title p,
-  #rooms canvas,
-  .board h2 {
-    display: none;
-  }
-  .board {
-    gap: 6px;
-    padding-top: 12px;
-  }
-  #rooms button {
-    background: var(--deep);
-    min-height: 44px;
-    padding: 4px;
-  }
+#setupOpen {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 60px;
+  padding: 8px 16px;
+  border-radius: 14px;
+  background: var(--deep);
+  color: var(--chalk);
+  text-align: left;
+}
+#setupOpen span {
+  flex: 1;
+  display: grid;
+  gap: 3px;
+}
+#setupOpen small {
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 400;
+  color: #c3cffb;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+#setupOpen u {
+  color: var(--ball);
+  text-underline-offset: 3px;
+}
+.board .go {
+  min-height: 64px;
+  margin-bottom: 3px;
+  border-radius: 16px;
+  font-size: 21px;
+}
+#roomsOpen:not(.go) {
+  min-height: 50px;
+  border-radius: 14px;
+  background: none;
+  color: var(--chalk);
+  box-shadow: inset 0 0 0 2px #ffffff59;
 }
 @media (max-height: 520px) {
   #start {
@@ -1214,8 +1204,192 @@ tr.total td {
     max-width: 52%;
     border-radius: 0;
     align-content: center;
-    overflow-y: auto;
   }
+}
+#updateBox p,
+#roundBox p,
+#reportBox p {
+  font-size: 16px;
+  line-height: 1.3;
+}
+@media (max-height: 700px) and (min-height: 521px) {
+  .title p {
+    display: none;
+  }
+  .board {
+    gap: 10px;
+    padding: 14px 16px 16px;
+  }
+  .board .go {
+    min-height: 56px;
+  }
+}
+/* ---- Panels ---- */
+#dim {
+  position: absolute;
+  inset: 0;
+  background: #0d1c5a99;
+}
+.panel {
+  gap: 10px;
+  padding: 12px 18px 22px;
+  border-radius: 24px 24px 0 0;
+}
+.panel::before {
+  content: '';
+  justify-self: center;
+  width: 44px;
+  height: 5px;
+  border-radius: 3px;
+  background: #c3cdea;
+}
+.panel h2 {
+  font-size: 24px;
+  outline: none;
+}
+.panel .go {
+  min-height: 56px;
+  margin-top: 8px;
+}
+.three.light {
+  background: #dfe5f7;
+}
+.three.light button {
+  color: var(--ink);
+}
+.three.light button[aria-pressed='true'] {
+  background: var(--cobalt);
+  color: var(--chalk);
+}
+.panel #partyLine {
+  color: var(--ink);
+}
+#bestLine,
+.fine {
+  font-size: 15px;
+  color: #4a5478;
+}
+.list {
+  display: grid;
+}
+.list button:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 56px;
+  padding: 8px 4px;
+  border-radius: 0;
+  border-bottom: 1px solid #1f3fb822;
+  background: none;
+  color: var(--ink);
+  font-size: 18px;
+  text-align: left;
+}
+.list svg {
+  color: var(--cobalt);
+}
+.list em {
+  margin-left: auto;
+  font-style: normal;
+  font-weight: 400;
+  font-size: 16px;
+  color: #4a5478;
+}
+#rooms {
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+#rooms button {
+  color: var(--ink);
+  font-size: 16px;
+}
+#rooms canvas {
+  aspect-ratio: 1.35;
+  object-fit: cover;
+  border-radius: 14px;
+}
+.row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  width: 100%;
+  max-width: 560px;
+  margin-top: 10px;
+}
+.row #trick {
+  max-width: none;
+  margin: 0;
+}
+#menuOpen {
+  flex: none;
+  margin-left: auto;
+}
+@media (max-height: 700px) {
+  .panel {
+    gap: 6px;
+    padding-bottom: 14px;
+  }
+  .list button:not([hidden]) {
+    min-height: 48px;
+  }
+  .panel #rooms canvas {
+    aspect-ratio: 1.7;
+  }
+}
+@media (max-height: 520px) {
+  .panel #rooms {
+    grid-template-columns: repeat(4, 1fr);
+  }
+  .list {
+    grid-template-columns: 1fr 1fr;
+    column-gap: 24px;
+  }
+}
+/* ---- Things slide in and out, instead of popping ---- */
+@keyframes up {
+  from {
+    transform: translateY(100%);
+  }
+}
+@keyframes down {
+  to {
+    transform: translateY(100%);
+  }
+}
+@keyframes in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes drop {
+  from {
+    transform: translateY(-120%);
+  }
+}
+.sheet,
+.board {
+  animation: up 0.3s cubic-bezier(0.2, 0.8, 0.25, 1);
+}
+#play header,
+#scanTip {
+  animation: drop 0.35s cubic-bezier(0.2, 0.8, 0.25, 1);
+}
+#dim,
+#pass,
+.title {
+  animation: in 0.25s;
+}
+.panel.going {
+  animation: down 0.2s ease-in both;
+}
+#dim.going {
+  animation: out 0.2s both;
 }
 @media (prefers-reduced-motion: reduce) {
   * {
