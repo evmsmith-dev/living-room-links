@@ -564,6 +564,42 @@ test('while scanning, arrows and a hole count show what is still missing', async
     await page.waitForTimeout(1500);
   }
   await expect.poll(() => page.evaluate(() => window.lab.S.gaps.length), { timeout: 20_000 }).toBeGreaterThan(0);
+  // a long walk moves the map along, and what's on it stays put in the room
+  const spots = () =>
+    page.evaluate(() => {
+      const { S, W, map } = window.lab,
+        V = W.root.position.constructor,
+        put = (q) => W.root.localToWorld(new V(q[0], 0, q[1])).toArray();
+      W.root.updateMatrixWorld(true);
+      return { arrow: put(S.gaps[0].at), mark: put(map.marks[0]), area: map.clearArea() };
+    });
+  await page.evaluate(() => {
+    const { S, map } = window.lab;
+    S.lookedAt = 1e9; // no fresh look meanwhile
+    map.marks.push([0.6, 0.6]);
+  });
+  await page.waitForTimeout(1500);
+  const was = await spots();
+  await page.evaluate(() => {
+    const { map } = window.lab;
+    window.moved = null;
+    const slide = map.slide.bind(map);
+    map.slide = (by) => slide((window.moved = by));
+    for (let x = -5.2; x < -3.5; x += 0.03)
+      for (let k = 0; k < 3; k++) for (const z of [0, 0.06, 0.12, 0.18, 0.24]) map.add(x, 0, z);
+  });
+  await page.waitForFunction(() => window.moved, null, { timeout: 20_000 });
+  await page.waitForTimeout(300);
+  const now = await spots();
+  for (const k of ['arrow', 'mark'])
+    for (const i of [0, 2]) expect(Math.abs(now[k][i] - was[k][i]), k).toBeLessThan(0.05);
+  expect(now.area).toBeGreaterThan(was.area);
+  await page.evaluate(() => {
+    const { S, map } = window.lab;
+    S.lookedAt = 0;
+    map.marks = [];
+    delete map.slide; // only this test's copy, which couldn't be sent to the course builder
+  });
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/guide1.png` });
   // Look at the ceiling, where no arrow can show: a sign says which way to turn
   await page.evaluate(() => window.phone.stand(-1.6, 1.2, -1.7, 1.4, 2.6));

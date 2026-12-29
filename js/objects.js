@@ -31,6 +31,41 @@ export function lowThings(map, free, thing) {
   return out;
 }
 
+// A door sill, a trim strip or a cable: long, thin, straight and very low, with floor along both sides. It would cut the
+// floor in two, and there's nothing there to play around, so the course runs over it. Rows of shoes are wider and higher.
+export function likeSill(cells, low, free) {
+  const n = cells.length,
+    pts = cells.map(centre),
+    c = [0, 1].map((k) => pts.reduce((s, p) => s + p[k], 0) / n),
+    hs = cells.map((i) => low[i]).sort((a, b) => a - b);
+  if (hs[Math.floor(n * 0.8)] > 0.07) return false;
+  let xx = 0,
+    zz = 0,
+    xz = 0;
+  for (const [x, z] of pts) {
+    xx += (x - c[0]) ** 2;
+    zz += (z - c[1]) ** 2;
+    xz += (x - c[0]) * (z - c[1]);
+  }
+  const a = Math.atan2(2 * xz, xx - zz) / 2,
+    d = [Math.cos(a), Math.sin(a)],
+    along = pts.map((p) => (p[0] - c[0]) * d[0] + (p[1] - c[1]) * d[1]),
+    off = pts.map((p) => Math.abs((p[1] - c[1]) * d[0] - (p[0] - c[0]) * d[1])).sort((p, q) => p - q),
+    from = Math.min(...along),
+    long = Math.max(...along) - from + CELL;
+  if (long < 0.75 || (n * CELL * CELL) / long > 0.16 || off[Math.floor(n * 0.9)] > 0.12) return false;
+  const beside = (side) => {
+    let open = 0,
+      all = 0;
+    for (let t = from; t < from + long; t += CELL, all++) {
+      const i = at(c[0] + d[0] * t - d[1] * side, c[1] + d[1] * t + d[0] * side);
+      if (i >= 0 && free[i]) open++;
+    }
+    return open > all * 0.6;
+  };
+  return beside(0.24) && beside(-0.24);
+}
+
 export function findObjects(R) {
   const out = [];
   R.things.list.forEach((cells, id) => {

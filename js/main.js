@@ -1,5 +1,5 @@
 // Runs the game: choosing a room, scanning, aiming, scoring.
-import { RoomMap, at as cellAt } from './room-map.js';
+import { RoomMap, CELL, slid, shift, at as cellAt } from './room-map.js';
 import { field, surfaceAt } from './course.js';
 import * as builder from './builder.js';
 import { NAMES, USES, CHOICES, FLOORS, GONE, BARE, SOLID, thingAt } from './found.js';
@@ -1140,6 +1140,7 @@ $('ar').onclick = async () => {
     $('ar').disabled = false;
   }
   map.clear();
+  S.eyes.slid = slide;
   label([]);
   S.use = null;
   key();
@@ -1266,6 +1267,16 @@ function key() {
       return li;
     }),
   );
+}
+// The map moved along with the player, so everything found so far has a new place on it
+function slide([a, b]) {
+  const move = ([x, z]) => [x - a * CELL, z - b * CELL];
+  for (const f of new Set([...S.found, ...S.seen, ...(asking ? [asking] : [])]))
+    Object.assign(f, { c: move(f.c), cells: slid(f.cells, [a, b]) });
+  S.gaps = S.gaps.map((g) => ({ ...g, at: move(g.at) }));
+  if (S.use) S.use = shift(S.use, [a, b]);
+  S.lookedAt = 0;
+  W.showScan(map, S.use);
 }
 const spot = new THREE.Vector3();
 function placeLabels() {

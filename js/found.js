@@ -8,6 +8,7 @@ export const NAMES = {
   couch: 'Couch',
   bed: 'Bed',
   chair: 'Chair',
+  bench: 'Bench',
   table: 'Table',
   footstool: 'Footstool',
   desk: 'Desk',
@@ -38,7 +39,7 @@ export const GONE = ['nothing', 'person']; // not part of the room
 export const BARE = ['floor', 'light']; // a patch that's only the floor after all
 // The names a player can choose from
 export const CHOICES = [
-  ['Furniture', ['stairs', 'couch', 'chair', 'table', 'desk', 'bed', 'shelf']],
+  ['Furniture', ['stairs', 'couch', 'chair', 'bench', 'table', 'desk', 'bed', 'shelf']],
   ['Small things, for ramps and hills', SMALL],
   ['Things to go around', SOLID],
   ['Leave it out', GONE],

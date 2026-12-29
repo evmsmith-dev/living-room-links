@@ -1,5 +1,6 @@
 // Senses the real room through WebXR: where the floor is, what stands on it, its colours and its light.
 import { THREE, renderer, root, reticle } from './world.js';
+import { CELL } from './room-map.js';
 
 const W = 44,
   H = 33; // how many places to measure in each depth picture
@@ -254,6 +255,19 @@ export async function startAR(overlay, onEnd) {
         levels = new Map();
         map.clear();
         return;
+      }
+    }
+    // Walked a long way? Move the map along too. The room stays where it is: only the map's middle changes.
+    if (ticks % 40 === 20) {
+      const by = map.drift();
+      if (by) {
+        map.slide(by);
+        const step = new THREE.Matrix4().makeTranslation(by[0] * CELL, 0, by[1] * CELL);
+        if (rootStart) rootStart.multiply(step);
+        root.updateMatrix();
+        root.matrix.multiply(step).decompose(root.position, root.quaternion, p);
+        root.updateMatrixWorld(true);
+        eyes.slid?.(by);
       }
     }
     // Nudge the floor to where most of the measurements say it is

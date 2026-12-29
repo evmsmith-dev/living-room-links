@@ -1,7 +1,7 @@
 // Designs courses for every practice room and for awkward ones, then checks a simple player can finish them.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { RoomMap, themeOf, THEMES, sample, at, centre } from '../js/room-map.js';
+import { RoomMap, CELL, N, themeOf, THEMES, sample, at, centre } from '../js/room-map.js';
 import { designCourse, usesOf, stairsReady, wishFor, field, seeded, BALL } from '../js/course.js';
 import { nameThings, stairsIn } from '../js/found.js';
 import { pack, unpack } from '../js/report.js';
@@ -1089,4 +1089,54 @@ test('a room with one good climb does not use it in nearly every course', () => 
   console.log(`  a climb in ${climbs} of 24 courses, and drops from ${drops.size} places`);
   assert.ok(climbs >= 4 && climbs <= 17, `${climbs} of 24`);
   assert.ok(drops.size >= 2);
+});
+test('a door sill does not cut the floor in two, but shoes and boxes still count', () => {
+  const lying = (h, wide, long = 1) => {
+    const r = seeded(3),
+      m = new RoomMap();
+    for (let z = -1.6; z < 1.6; z += 0.03)
+      for (let x = -1.6; x < 1.6; x += 0.03) {
+        const on = Math.abs(x) < wide / 2 && Math.abs(z) < long / 2;
+        for (let k = 0; k < 5; k++) m.add(x, (on ? h : 0) + (r() - 0.5) * 0.02, z, [120, 90, 70], 0.03);
+      }
+    return m;
+  };
+  const taken = (m) => [-0.3, 0, 0.3].filter((z) => m.read().thing[at(0, z)]).length;
+  assert.equal(taken(lying(0.05, 0.14)), 0, 'a sill');
+  assert.ok(taken(lying(0.075, 0.3)) >= 2, 'a row of shoes');
+  assert.ok(taken(lying(0.06, 0.3, 0.3)) >= 1, 'a book');
+  // the player can still say it's something
+  const m = lying(0.05, 0.14),
+    cells = [-0.3, -0.24, -0.18, -0.12, -0.06, 0, 0.06, 0.12, 0.18, 0.24, 0.3].map((z) => at(0, z));
+  m.fixes.push({ x: 0, z: 0, kind: 'toy', cells, flat: false });
+  assert.ok(taken(m) >= 2, 'named by the player');
+});
+test('the map moves along on a long walk, and nothing on it changes place', () => {
+  const m = new RoomMap(),
+    // a hallway that runs well past the side of the map
+    walk = (from, to, moved = 0) => {
+      for (let x = from; x < to; x += 0.03)
+        for (let z = -0.6; z < 0.6; z += 0.03)
+          for (let k = 0; k < 3; k++) m.add(x - moved, x < -2 && x > -2.4 && Math.abs(z) < 0.2 ? 0.5 : 0, z, [9, 9, 9]);
+    };
+  walk(-3, 1);
+  assert.equal(m.drift(), null, 'not near the side yet');
+  walk(-4.6, -3);
+  const box = [at(-2.2, 0), at(-2.14, 0)];
+  m.marks.push([-1, 0.3]);
+  m.fixes.push({ x: -2.2, z: 0, kind: 'box', cells: box, flat: false });
+  const by = m.drift();
+  assert.ok(by && by[0] < 0 && by[1] === 0, `${by}`);
+  const area = m.clearArea(),
+    off = by[0] * CELL;
+  m.slide(by);
+  assert.equal(m.clearArea(), area, 'no floor is lost');
+  assert.ok(m.isThing(at(-2.2 - off, 0)) && m.isFloor(at(-1 - off, 0.3)));
+  assert.ok(Math.abs(m.marks[0][0] - (-1 - off)) < 1e-6 && Math.abs(m.fixes[0].x - (-2.2 - off)) < 1e-6);
+  assert.ok(m.fixes[0].cells.every((i) => m.isThing(i)));
+  assert.equal(m.drift(), null, 'it settles');
+  // and there's room for the rest of the walk now
+  walk(-6.6, -4.6, off);
+  assert.ok(m.clearArea() > area + 2);
+  assert.ok(centre(at(-6.6 - off, 0))[0] > -(N * CELL) / 2);
 });

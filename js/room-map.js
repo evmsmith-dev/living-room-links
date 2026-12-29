@@ -1,6 +1,6 @@
 // A bird's-eye map of the room: which floor is clear, what stands on it, how tall and what colour.
 // Points come from the phone's depth sensor in AR, or from the furniture list in a practice room.
-import { lowThings } from './objects.js';
+import { lowThings, likeSill } from './objects.js';
 import { spread, GONE, BARE } from './found.js';
 
 export const CELL = 0.06,
@@ -169,6 +169,20 @@ export function groups(mark) {
   return { id, list };
 }
 
+const NEAR = 30; // this many squares from the side is getting close: 1.8 m
+// The same squares after the map has moved, without any that are no longer on it
+export const slid = (cells, [a, b]) =>
+  cells
+    .map((i) => [(i % N) - a, Math.floor(i / N) - b])
+    .filter(([x, z]) => x >= 0 && z >= 0 && x < N && z < N)
+    .map(([x, z]) => x + z * N);
+export function shift(old, [a, b]) {
+  const now = new old.constructor(N * N);
+  for (let z = Math.max(0, -b); z < Math.min(N, N - b); z++)
+    for (let x = Math.max(0, -a); x < Math.min(N, N - a); x++) now[x + z * N] = old[x + a + (z + b) * N];
+  return now;
+}
+
 export class RoomMap {
   constructor() {
     this.clear();
@@ -194,6 +208,46 @@ export class RoomMap {
       wants: [], // things the player asked to have a hole on: { x, z, cells }
       fixes: [], // names the player put right: { x, z, kind, cells, flat }
     });
+  }
+  // The map is only so big. When the floor being scanned nears one side and there's room to spare on the other, this
+  // gives how many squares to move the map by, across and down, or null.
+  drift() {
+    const seen = [
+      [N, -1],
+      [N, -1],
+    ];
+    const count = [new Uint16Array(N), new Uint16Array(N)];
+    for (let i = 0; i < N * N; i++)
+      if (this.isFloor(i)) {
+        count[0][i % N]++;
+        count[1][Math.floor(i / N)]++;
+      }
+    const by = count.map((list, k) => {
+      // a few stray squares don't count
+      for (let q = 0; q < N; q++)
+        if (list[q] > 3) {
+          seen[k][0] = Math.min(seen[k][0], q);
+          seen[k][1] = q;
+        }
+      if (seen[k][1] < 0) return 0;
+      const before = seen[k][0],
+        after = N - 1 - seen[k][1];
+      if (Math.min(before, after) >= NEAR || Math.abs(before - after) < 16) return 0;
+      return Math.trunc((before - after) / 2);
+    });
+    return by[0] || by[1] ? by : null;
+  }
+  // Moves the map over the room by whole squares. Everything keeps its real place, so its position on the map changes.
+  slide([a, b]) {
+    for (const [key, old] of Object.entries(this)) {
+      if (old instanceof Float32Array) this[key] = shift(old, [a, b]);
+    }
+    const spot = ([x, z]) => [x - a * CELL, z - b * CELL],
+      placed = (q) => ({ ...q, x: q.x - a * CELL, z: q.z - b * CELL, cells: slid(q.cells, [a, b]) });
+    this.marks = this.marks.map(spot);
+    this.wants = this.wants.map(placed);
+    this.fixes = this.fixes.map(placed);
+    if (this.stairs) this.stairs = { ...this.stairs, foot: spot(this.stairs.foot) };
   }
   // y is metres above the floor. slack grows with distance, because depth gets less exact.
   add(x, y, z, rgb, slack = 0) {
@@ -262,6 +316,9 @@ export class RoomMap {
     const low = lowThings(this, free, thing);
     for (const cells of groups(low).list) {
       if (cells.length < 5 || cells.length > 110) continue;
+      // unless the player says it's something
+      const named = this.fixes.some((f) => !GONE.includes(f.kind) && f.cells.some((i) => cells.includes(i)));
+      if (!named && likeSill(cells, low, free)) continue;
       for (const i of cells) {
         free[i] = 0;
         thing[i] = 1;
