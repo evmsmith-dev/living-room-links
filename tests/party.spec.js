@@ -261,13 +261,17 @@ test('the start screen and every panel fit without scrolling, whatever they have
         await page.screenshot({ path: `${process.env.SHOTS}/start-${width}x${height}-${state}.png` });
       expect.soft(box, `${state} on ${width} by ${height}`).toEqual({ scroll: 0, clear: true, bottom: true, wide: 0 });
     }
-    for (const id of ['setup', 'roomPanel', 'settings', 'menu']) {
+    for (const id of ['setup', 'roomPanel', 'settings', 'menu', 'scanMenu']) {
       const over = await page.evaluate((id) => {
         const $ = (q) => document.getElementById(q);
         // everything it could ever show
         for (const q of ['bestLine', 'partyLine', 'install', 'swap', 'change']) $(q).hidden = false;
         $('bestLine').textContent = 'Your best for 9 holes on Normal: 12 under par';
         $('partyLine').textContent = 'Asher, Dad, Mia  Change';
+        if (id === 'scanMenu')
+          $('key').innerHTML = ['Clear floor', 'Ramp or hill', 'Climb or drop', 'Go around', 'Rug', 'Stairs']
+            .map((q) => `<li><i></i>${q}</li>`)
+            .join('');
         const el = $(id);
         el.hidden = false;
         const o = [el.scrollHeight - el.clientHeight, el.scrollWidth - el.clientWidth];

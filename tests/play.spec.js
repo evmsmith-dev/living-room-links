@@ -1,6 +1,6 @@
 // Opens the real game and plays it: a whole practice round, then AR on a pretend phone.
 import { test, expect } from '@playwright/test';
-import { setup, room, settings, menu, shut } from './ui.js';
+import { setup, room, settings, menu, scanMenu, shut } from './ui.js';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, dirname } from 'node:path';
@@ -202,8 +202,15 @@ test('AR: scan a room, play in it, turn the lights off, move a table', async ({ 
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/ar-names.png` });
   // the colors are explained, and the couch says what it could become
   await expect(couch).toContainText('could be a climb');
+  // the color guide is one tap away, and scanning carries on behind it
+  await page.locator('#scanMenuOpen').click();
+  await expect(page.locator('#key')).toBeVisible();
   await expect(page.locator('#key')).toContainText('Clear floor');
   await expect(page.locator('#key')).toContainText('Climb or drop');
+  await page.waitForTimeout(350);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/panel-scan.png` });
+  await page.getByRole('button', { name: 'Keep scanning' }).click();
+  await expect(page.locator('#scanMenu')).toBeHidden();
   await couch.click();
   await expect(page.getByRole('heading', { name: 'What is this?' })).toBeVisible();
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/ar-what.png` });
@@ -375,7 +382,7 @@ test('AR: scan a room, play in it, turn the lights off, move a table', async ({ 
   await page.getByRole('button', { name: 'Play in my room' }).click();
   await expect(page.locator('#scan')).toBeVisible();
   expect(await page.evaluate(() => window.lab.S.scores.length)).toBe(done);
-  await page.getByRole('button', { name: 'Stop' }).click();
+  await scanMenu(page, 'Stop scanning');
   await expect(page.locator('#start')).toBeVisible();
 });
 
@@ -535,9 +542,9 @@ test('while scanning, arrows and a hole count show what is still missing', async
   await page.getByRole('button', { name: 'Play in my room' }).click();
   await page.evaluate(() => window.phone.stand(-1.6, 1.2, -1.2, 0.4));
   await page.waitForTimeout(1000);
-  // the safety note shows until the floor is found, and the color key only after that
+  // the safety note shows until the floor is found, and the progress only after that
   await expect(page.locator('#safe')).toBeVisible();
-  await expect(page.locator('#key')).toBeHidden();
+  await expect(page.locator('#progress')).toBeHidden();
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/safe.png` });
   await page.getByRole('button', { name: 'This is the floor' }).click();
   await expect(page.locator('#safe')).toBeHidden();
@@ -572,7 +579,7 @@ test('while scanning, arrows and a hole count show what is still missing', async
       await page.evaluate((v) => window.phone.stand(...v), [x, z, x + Math.sin(k) * 1.3, z + Math.cos(k) * 1.3]);
       await page.waitForTimeout(700);
     }
-  await expect(page.locator('#scanTip')).toContainText(/Room for|room for/i, { timeout: 40_000 });
+  await expect(page.locator('#fit')).toContainText(/Room for (all 9|\d of 9) holes/, { timeout: 40_000 });
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/guide3.png` });
   await page.getByRole('button', { name: 'Build my course' }).click();
   await expect(page.locator('#play')).toBeVisible({ timeout: 40_000 });

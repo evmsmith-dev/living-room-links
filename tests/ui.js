@@ -25,6 +25,10 @@ export async function menu(page, name) {
   await tap(page, 'Menu');
   await page.locator('#menu').getByRole('button', { name }).click();
 }
+export async function scanMenu(page, name) {
+  await tap(page, 'Menu');
+  await page.locator('#scanMenu').getByRole('button', { name }).click();
+}
 // Closes whatever is open
 export async function shut(page) {
   await page.keyboard.press('Escape');

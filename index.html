@@ -67,18 +67,21 @@
       <section id="scan" hidden>
         <div id="names"></div>
         <p id="way" hidden><span></span></p>
-        <p class="tip" id="scanTip" role="status"></p>
+        <div class="row">
+          <p class="tip" id="scanTip" role="status"></p>
+          <button class="round" id="scanMenuOpen" aria-label="Menu" title="Menu">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h14" /></svg>
+          </button>
+        </div>
         <div class="bar">
-          <ul id="key" aria-label="What the colors mean"></ul>
-          <div id="meter" role="progressbar" aria-label="Scan progress" aria-valuemin="0" aria-valuemax="100">
-            <i></i>
-          </div>
           <p class="tip" id="safe" hidden>
             Clear the floor, have a grown-up nearby, and look up as you walk. The camera picture stays on this phone.
           </p>
+          <div id="progress" hidden>
+            <b id="fit"></b>
+            <div id="meter" role="progressbar" aria-labelledby="fit" aria-valuemin="0" aria-valuemax="100"><i></i></div>
+          </div>
           <button class="go" id="scanGo">This is the floor</button>
-          <button class="plain" id="scanX">Stop</button>
-          <button class="plain" id="scanWrong">Something’s wrong</button>
         </div>
       </section>
 
@@ -184,6 +187,17 @@
           <button id="quit"></button>
         </div>
         <button class="go shut">Keep playing</button>
+      </section>
+
+      <section id="scanMenu" class="sheet panel" role="dialog" aria-labelledby="scanMenuTitle" hidden>
+        <h2 id="scanMenuTitle" tabindex="-1">Scanning</h2>
+        <h3 id="keyTitle">What the colors mean</h3>
+        <ul id="key" aria-labelledby="keyTitle"></ul>
+        <div class="list">
+          <button id="scanWrong"></button>
+          <button id="scanX"></button>
+        </div>
+        <button class="go shut">Keep scanning</button>
       </section>
 
       <section id="party" class="sheet" aria-labelledby="partyTitle" hidden>

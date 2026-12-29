@@ -124,6 +124,7 @@ for (const [button, id] of [
   ['roomsOpen', 'roomPanel'],
   ['settingsOpen', 'settings'],
   ['menuOpen', 'menu'],
+  ['scanMenuOpen', 'scanMenu'],
 ])
   $(button).onclick = () => openPanel(id);
 let tipT;
@@ -899,13 +900,15 @@ $('ar').onclick = async () => {
   S.phase = 'find';
   screen('scan');
   $('safe').hidden = false;
-  $('key').hidden = true;
-  meter(0);
+  $('progress').hidden = true;
+  $('key').hidden = $('keyTitle').hidden = true;
+  meter(0, 'Looking for clear floor');
   $('scanGo').textContent = 'This is the floor';
 };
 const NEED = 2; // square metres of clear floor
 let lastTick = 0;
-function meter(k) {
+function meter(k, text) {
+  if ($('fit').textContent !== text) $('fit').textContent = text;
   $('meter').ariaValueNow = Math.round(k * 100);
   $('meter').firstElementChild.style.width = `${k * 100}%`;
 }
@@ -914,7 +917,8 @@ $('scanGo').onclick = () => {
     if (!S.eyes.setFloor()) return;
     S.phase = 'scan';
     $('safe').hidden = true;
-    $('key').hidden = false;
+    $('progress').hidden = false;
+    $('key').hidden = $('keyTitle').hidden = false;
     sound.blip(6);
     $('scanGo').textContent = 'Build my course';
     return;
@@ -1018,7 +1022,7 @@ function placeLabels() {
         x > 30 &&
         x < innerWidth - 30 &&
         y > 190 &&
-        y < innerHeight - 330 &&
+        y < innerHeight - 260 &&
         !taken.some(([a, d]) => Math.abs(a - x) < 150 && Math.abs(d - y) < 60);
     b.style.visibility = fits ? '' : 'hidden';
     if (!fits) return;
@@ -1262,7 +1266,17 @@ function scanning(t) {
   }
   const k = Math.min(1, map.clearArea() / NEED);
   // half the bar is enough floor for one hole, and the rest is room for all of them
-  meter(k < 1 ? k / 2 : 0.5 + 0.5 * Math.min(1, (S.good || 0) / S.count));
+  const n = Math.min(S.good || 0, S.count);
+  meter(
+    k < 1 ? k / 2 : 0.5 + (0.5 * n) / S.count,
+    k < 1
+      ? 'Looking for clear floor'
+      : S.good === null
+        ? 'Counting the holes that fit'
+        : n
+          ? `Room for ${n === S.count ? `all ${n}` : `${n} of ${S.count}`} holes`
+          : 'Room for short holes only',
+  );
   $('scanGo').disabled = k < 1;
   if (performance.now() < S.hintTill) return;
   const tight = S.found.find((f) => f.wanted && f.fits === false);
@@ -1278,7 +1292,9 @@ function scanning(t) {
         ? S.ready
           ? 'Found your stairs! Now show me more clear floor, until the bar is full.'
           : 'Found your stairs! Now look slowly over the floor in front of them, so the ball has somewhere to land.'
-        : 'Look slowly over the floor and along the furniture. The colors show what each part could become.'
+        : Math.floor(t / 6) % 3 === 2
+          ? 'Wondering about the colors? The menu says what each one means.'
+          : 'Look slowly over the floor and along the furniture.'
       : S.stairs && !S.ready
         ? 'To play your stairs, look slowly over the floor in front of them. Or build a course without them.'
         : S.eyes.depth && Math.floor(t / 7) % 3 === 2
@@ -1288,18 +1304,14 @@ function scanning(t) {
 
 // How the scan is going, in holes
 function roomFor() {
-  const n = S.good;
-  if (n === null) return 'That’s enough floor to start. Counting how many holes fit…';
-  if (n >= S.count) return `There’s room for all ${S.count} holes. Build it when you’re ready!`;
-  const more = S.gaps.length ? `Follow the arrows for ${S.count}` : 'Clear some floor for more';
-  return n
-    ? `Room for ${n} good ${n === 1 ? 'hole' : 'holes'} so far. ${more}, or build now.`
-    : `Only room for short holes so far. ${more}, or build now.`;
+  if (S.good === null) return 'That’s enough floor to start. Keep looking around for more.';
+  if (S.good >= S.count) return 'That’s plenty of room. Build it when you’re ready!';
+  return `${S.gaps.length ? 'Follow the arrows for more holes' : 'Clear some floor for more holes'}, or build now.`;
 }
 // Points the way to floor that hasn't been scanned: arrows on the floor, and a sign when they're out of sight
 const sight = new THREE.Vector3();
 function guide(t) {
-  const on = S.phase === 'scan' && $('what').hidden && $('report').hidden && !(S.good >= S.count),
+  const on = S.phase === 'scan' && $('what').hidden && $('report').hidden && !panel && !(S.good >= S.count),
     c = eyeCam(),
     lens = c.cameras?.[0] || c,
     // the nearest to where the phone is looking comes first
@@ -1533,7 +1545,8 @@ $('level').onclick = (e) => {
     // not remembered, but still chosen
   }
 };
-icon('wrong', 'problem', 'Something’s wrong', '');
+for (const id of ['wrong', 'scanWrong']) icon(id, 'problem', 'Something’s wrong', '');
+icon('scanX', 'leave', 'Stop scanning', '');
 icon('swap', 'swap', 'Swap this hole', '');
 icon('quit', 'leave', 'Leave the round', '');
 icon('install', 'install', 'Install the app', '');
