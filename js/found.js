@@ -13,6 +13,8 @@ export const NAMES = {
   footstool: 'Footstool',
   desk: 'Desk',
   shelf: 'Shelf',
+  dresser: 'Dresser',
+  cabinet: 'Cabinet',
   box: 'Box',
   book: 'Book',
   toy: 'Toy',
@@ -20,10 +22,14 @@ export const NAMES = {
   bag: 'Bag',
   cushion: 'Cushion',
   petbed: 'Pet bed',
+  clothes: 'Clothes',
   plant: 'Plant',
   lamp: 'Lamp',
   tv: 'TV',
   basket: 'Basket',
+  bathtub: 'Bathtub',
+  toilet: 'Toilet',
+  sink: 'Sink',
   wall: 'Wall',
   person: 'Person or pet',
   rug: 'Rug',
@@ -32,14 +38,14 @@ export const NAMES = {
   nothing: 'Left out',
   floor: 'Just floor',
 };
-export const SMALL = ['footstool', 'box', 'book', 'toy', 'shoes', 'bag', 'cushion', 'petbed'];
-export const SOFT = ['cushion', 'petbed']; // better as a hill than a jump
-export const SOLID = ['plant', 'lamp', 'tv', 'basket', 'wall']; // never climbed or jumped, only gone around
+export const SMALL = ['footstool', 'box', 'book', 'toy', 'shoes', 'bag', 'cushion', 'petbed', 'clothes'];
+export const SOFT = ['cushion', 'petbed', 'clothes']; // better as a hill than a jump
+export const SOLID = ['plant', 'lamp', 'tv', 'basket', 'bathtub', 'toilet', 'sink', 'wall']; // never climbed or jumped, only gone around
 export const GONE = ['nothing', 'person']; // not part of the room
 export const BARE = ['floor', 'light']; // a patch that's only the floor after all
 // The names a player can choose from
 export const CHOICES = [
-  ['Furniture', ['stairs', 'couch', 'chair', 'bench', 'table', 'desk', 'bed', 'shelf']],
+  ['Furniture', ['stairs', 'couch', 'chair', 'bench', 'table', 'desk', 'bed', 'shelf', 'dresser', 'cabinet']],
   ['Small things, for ramps and hills', SMALL],
   ['Things to go around', SOLID],
   ['Leave it out', GONE],

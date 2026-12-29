@@ -618,11 +618,20 @@ test('two things in line make a double hill, and names decide what gets built on
   assert.ok(!designCourse(m, 1, 6).holes.some((h) => h.feature === 'double'));
   fix(m, a.found[1], 'person');
   assert.ok(!designCourse(m, 1, 6).holes.some((h) => ['hill', 'jump'].includes(h.kind)));
-  // cushions are for rolling over
-  m.fixes = [];
-  for (const f of a.found) fix(m, f, 'cushion');
-  const soft = designCourse(m, 1, 9).holes;
-  assert.ok(soft.some((h) => h.kind === 'hill') && !soft.some((h) => h.kind === 'jump'));
+  // nor does anything in a bathroom get a ramp
+  for (const kind of ['bathtub', 'toilet', 'sink']) {
+    m.fixes = [];
+    for (const f of a.found) fix(m, f, kind);
+    assert.ok(seen().found.every((f) => f.kind === kind && f.use === 3));
+    assert.ok(!designCourse(m, 1, 6).holes.some((h) => ['hill', 'jump', 'climb', 'drop'].includes(h.kind)), kind);
+  }
+  // cushions and clothes are for rolling over
+  for (const kind of ['cushion', 'clothes']) {
+    m.fixes = [];
+    for (const f of a.found) fix(m, f, kind);
+    const soft = designCourse(m, 1, 9).holes;
+    assert.ok(soft.some((h) => h.kind === 'hill') && !soft.some((h) => h.kind === 'jump'), kind);
+  }
 });
 
 test('stairs become a hole even when the floor in front was only partly scanned', () => {
