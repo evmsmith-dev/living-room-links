@@ -389,6 +389,7 @@ $('swap').onclick = async () => {
   shutPanel();
   const at = S.at,
     holes = S.holes;
+  const mine = designing;
   S.phase = 'build';
   screen('');
   busy('Finding a different hole…');
@@ -403,7 +404,7 @@ $('swap').onclick = async () => {
   } catch (e) {
     console.error(e);
   }
-  if (S.phase !== 'build' || S.holes !== holes) return; // they left while it was looking
+  if (mine !== designing || S.phase !== 'build' || S.holes !== holes) return; // they moved on while it was looking
   busy();
   if (!h) {
     S.phase = 'aim';

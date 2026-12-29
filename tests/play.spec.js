@@ -733,6 +733,45 @@ test('panels open and close every way, and the menu pauses the ball', async ({ p
   await expect.poll(async () => (await at())[0] !== held[0], { timeout: 15_000 }).toBe(true);
 });
 
+test('a swap that comes too late never disturbs the next room', async ({ page }) => {
+  test.setTimeout(200_000);
+  // each answer from the course builder can be held back
+  await page.addInitScript(() => {
+    const Real = window.Worker;
+    window.Worker = class extends Real {
+      set onmessage(f) {
+        super.onmessage = (e) => (window.hold ? (window.late = () => f(e)) : f(e));
+      }
+    };
+  });
+  await page.goto('/');
+  await setup(page, '4 holes');
+  await page.locator('#roomsOpen').click();
+  await page.locator('#tour').click();
+  await expect(page.locator('#play')).toBeVisible({ timeout: 40_000 });
+  await expect(page.locator('#curtain')).toBeHidden();
+  await twoPutts(page);
+  await page.locator('#next').click();
+  await expect(page.locator('#holeNo')).toHaveText('2');
+  await page.waitForFunction(() => window.lab.S.holes.every((h) => h.trick !== undefined), null, { timeout: 60_000 });
+  await page.evaluate(() => {
+    window.hold = true;
+    document.getElementById('swap').onclick();
+  });
+  await page.waitForFunction(() => window.late, null, { timeout: 40_000 });
+  // the answer arrives just as the next room starts to open
+  await page.evaluate(() => {
+    window.lab.S.phase = 'aim';
+    window.lab.S.strokes = 2;
+    document.getElementById('skip').onclick();
+    document.getElementById('next').onclick();
+    window.hold = false;
+    window.late();
+  });
+  await expect(page.locator('#holeNo')).toHaveText('3', { timeout: 40_000 });
+  await expect(page.locator('#play')).toBeVisible();
+});
+
 // Every hole of the round so far, finished in two putts
 const twoPutts = (page) =>
   page.evaluate(() => {
@@ -761,8 +800,10 @@ test('a House Tour goes from room to room, and carries on in the right one', asy
   await page.locator('#next').click();
   await expect(page.locator('#holeNo')).toHaveText('2');
   // a hole can be swapped, and it stays in this room
+  const swapped = () => page.waitForFunction(() => window.lab.S.phase === 'aim', null, { timeout: 40_000 });
   await menu(page, 'Swap this hole');
-  await expect(page.locator('#play')).toBeVisible({ timeout: 40_000 });
+  await swapped();
+  await expect(page.locator('#play')).toBeVisible();
   expect(await room()).toBe(first);
   await twoPutts(page);
   await expect(page.locator('#next')).toContainText('On to the');
