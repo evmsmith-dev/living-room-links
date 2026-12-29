@@ -244,12 +244,14 @@ for (const [button, id] of [
 ])
   $(button).onclick = () => {
     cameFrom = null;
+    if (id === 'setup') showBest();
     openPanel(id);
   };
 $('roomsOpen').onclick = () => openPlaces();
 $('anySetup').onclick = () => {
-  openPanel('setup');
   cameFrom = 'roomPanel';
+  showBest();
+  openPanel('setup');
 };
 $('setup').querySelector('.shut').onclick = () => {
   if (cameFrom) openPlaces();
@@ -257,6 +259,7 @@ $('setup').querySelector('.shut').onclick = () => {
 };
 function openPlaces() {
   cameFrom = null;
+  showBest();
   const day = today(),
     d = courseFor(day, ROOMS.length),
     mine = dailyScore(day),
@@ -1142,7 +1145,7 @@ $('ar').onclick = async () => {
   key();
   S.seen = [];
   S.tour = S.daily = null;
-  S.count = Math.min(9, S.picked); // longer is too much holding up a phone, and too hard on the battery
+  S.count = Math.min(LONGEST, S.picked);
   S.stairs = false;
   S.sightings = 0;
   S.gaps = [];
@@ -1390,25 +1393,36 @@ function offerRound() {
       `You played ${r.scores.length} of ${r.total} holes in ${where || `the ${ROOMS[r.room].name.toLowerCase()}`}.`;
   showBest();
 }
+// A round in the player's own room is 9 holes at most: any longer is too much holding up a phone, and too hard on
+// the battery. So 18 is only offered under Play anywhere, or everywhere on a device without AR.
+const LONGEST = 9;
+let noAR = false; // until the device has been checked, it might have it
+const longest = () => (noAR && $('ar').hidden ? 18 : LONGEST);
 function showBest() {
-  const best = bestFor(S.level, S.count),
-    set = `${S.count} holes on ${LEVEL[S.level]}`;
+  const most = cameFrom ? 18 : longest(),
+    n = Math.min(most, S.count),
+    // the start screen always shows its own, whichever panel is open
+    first = Math.min(longest(), S.count),
+    firstBest = bestFor(S.level, first),
+    best = bestFor(S.level, n),
+    set = `${n} holes on ${LEVEL[S.level]}`,
+    line = (k) => `${crew.on ? `Party of ${crew.people.length}` : 'Just me'}, ${k} holes, ${LEVEL[S.level]}`;
+  for (const b of $('count').children) {
+    b.hidden = +b.dataset.n > most;
+    b.ariaPressed = +b.dataset.n === n;
+  }
+  $('count').classList.toggle('four', most > LONGEST);
   // One of these always shows, so the panel never changes height
   $('bestLine').hidden = crew.on;
-  $('bestLine').textContent =
-    S.count > 9
-      ? 'In your own room, a round is 9 holes at most.'
-      : best === null
-        ? `No score yet for ${set}`
-        : `Your best for ${set}: ${versusPar(best)}`;
+  $('bestLine').textContent = best === null ? `No score yet for ${set}` : `Your best for ${set}: ${versusPar(best)}`;
   // the whole setup in one line, on the start screen
-  $('setupLine').textContent = $('anySetup').firstElementChild.textContent =
-    `${crew.on ? `Party of ${crew.people.length}` : 'Just me'}, ${S.count} holes, ${LEVEL[S.level]}`;
+  $('setupLine').textContent = line(first);
+  $('anySetup').firstElementChild.textContent = line(S.count);
   $('setupBest').textContent = crew.on
     ? crew.people.map((p) => p.name).join(', ')
-    : best === null
+    : firstBest === null
       ? 'No score yet'
-      : `Your best: ${versusPar(best)}`;
+      : `Your best: ${versusPar(firstBest)}`;
 }
 $('roundGo').onclick = () => {
   const r = lastRound();
@@ -1788,7 +1802,6 @@ addEventListener('keydown', (e) => {
 // ---- Buttons ----
 const choose = (n) => {
   S.count = S.picked = n;
-  for (const b of $('count').children) b.ariaPressed = +b.dataset.n === n;
   showBest();
 };
 const setLevel = (n) => {
@@ -2333,7 +2346,7 @@ menu();
 startUpdates();
 W.renderer.setAnimationLoop(tick);
 canAR().then((ok) => {
-  $('ar').hidden = !ok;
+  $('ar').hidden = noAR = !ok;
   if (S.phase === 'menu') offerRound();
   $('roomsOpen').classList.toggle('go', !ok); // without AR, this is the way to play
   $('arNote').textContent = ok

@@ -310,7 +310,7 @@ test('the round panel keeps one height, whatever is chosen', async ({ page }) =>
       await page.getByRole('button', { name: l, exact: true }).click();
       expect(await tall(), `${n} on ${l}`).toBe(first);
     }
-  await expect(page.locator('#bestLine')).toContainText('9 holes at most');
+  await expect(page.locator('#bestLine')).toHaveText('No score yet for 18 holes on Tricky');
   await page.getByRole('button', { name: '4 holes', exact: true }).click();
   await expect(page.locator('#bestLine')).toHaveText('No score yet for 4 holes on Tricky');
   // and with a party's names in the same spot

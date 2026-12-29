@@ -890,6 +890,27 @@ test('eighteen holes in a room, but nine at most in AR', async ({ page }) => {
   await expect(page.locator('#setupLine')).toContainText('18 holes');
   await page.evaluate(pretendPhone);
   await page.evaluate(() => (document.getElementById('ar').hidden = false));
+  // with AR on offer, 18 is only a choice under Play anywhere
+  const eighteen = page.getByRole('button', { name: '18 holes', exact: true });
+  await page.locator('#setupOpen').click();
+  await expect(page.getByRole('button', { name: '9 holes', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(eighteen).toBeHidden();
+  await expect(page.locator('#setupLine')).toContainText('9 holes');
+  if (process.env.SHOTS) await page.waitForTimeout(400);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/holes-ar.png` });
+  await shut(page);
+  await page.getByRole('button', { name: 'Play anywhere' }).click();
+  await expect(page.locator('#anySetup')).toContainText('18 holes');
+  await page.locator('#anySetup').click();
+  await expect(eighteen).toHaveAttribute('aria-pressed', 'true');
+  if (process.env.SHOTS) await page.waitForTimeout(400);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/holes-any.png` });
+  // tapping beside the panel closes both at once
+  await page.mouse.click(200, 60);
+  await expect(page.locator('.panel:visible')).toHaveCount(0);
+  await expect(page.locator('#setupLine')).toContainText('9 holes');
+  if (process.env.SHOTS) await page.waitForTimeout(400);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/holes-start.png` });
   await page.getByRole('button', { name: 'Play in my room' }).click();
   await expect(page.locator('#scan')).toBeVisible();
   expect(await page.evaluate(() => window.lab.S.count)).toBe(9);
