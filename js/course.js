@@ -808,7 +808,9 @@ export function designCourse(map, seed = 1, want = 6, level = 1, say = () => {})
     spent = (o) => picked.some((p) => p.things?.some((q) => q.id === o.id) || p.thing?.id === o.id),
     again = (c) => picked.some((p) => p.kind === c.kind && p.main === c.main),
     climb = climbHole(R, rand, drops.length === 1 ? drops[0].main : -1),
-    drop = drops.find((q) => q.main !== climb?.main) || drops[0],
+    // any of the drops from something else, so the same room doesn't always use its best one
+    others = drops.filter((q) => q.main !== climb?.main),
+    drop = others[Math.floor(rand() * others.length)] || drops[0],
     // an island works best with something no ramp is using
     spare = objects.filter((o) => !jumps.some((j) => j.thing === o) && !hills[0]?.things.includes(o)),
     island = islandHole(R, spare) || islandHole(R, objects);
@@ -823,11 +825,15 @@ export function designCourse(map, seed = 1, want = 6, level = 1, say = () => {})
     order = ['stairs'];
   for (let i = 0; i < Math.max(room.length, lanes.length); i++) order.push(...[lanes[i], room[i]].filter(Boolean));
   // The scan promises a climb or a drop, so when either fits, even a short round gets one
-  const high = [climb && 'climb', drop && 'drop'].filter(Boolean);
+  // More places to drop from make a drop more likely, so a room with one good climb doesn't use it every time.
+  const high = [climb && 'climb', ...(drop ? Array(others.length > 1 ? 2 : 1).fill('drop') : [])].filter(Boolean);
   if (high.length && !picked.some((p) => p.kind === 'climb' || p.kind === 'drop')) {
     const k = high[Math.floor(rand() * high.length)];
     order.splice(order.indexOf(k), 1);
     order.splice(1, 0, k);
+    // one of the two is enough for a short round, unless there's nothing else to fill it
+    const other = order.indexOf(k === 'climb' ? 'drop' : 'climb');
+    if (want <= 4 && other >= 0 && rand() < 0.6) order.push(...order.splice(other, 1));
   }
   // a second jump, if there's still space and something left to jump over
   order.push('jump');

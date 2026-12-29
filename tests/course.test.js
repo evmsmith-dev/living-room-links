@@ -1044,3 +1044,49 @@ test('the blurred foot of a wall is not called a table, but a real table is', ()
   assert.ok(!scan((x) => (x < 0.6 ? 0 : x < 1 ? 0.45 : Math.min(1.8, 0.75 + (x - 1) * 0.6))).includes('table'));
   assert.ok(scan((x, z) => (Math.abs(x) < 0.6 && Math.abs(z) < 0.4 ? 0.75 : x > 1.8 ? 1.8 : 0)).includes('table'));
 });
+
+// Bare floor with blocks on it: [left, right, back, front, height]
+const blocks = (list) => {
+  const m = new RoomMap();
+  for (let z = -2; z < 2; z += 0.03)
+    for (let x = -2; x < 2; x += 0.03) {
+      const h = Math.max(0, ...list.filter(([a, b, c, d]) => x > a && x < b && z > c && z < d).map((q) => q[4]));
+      for (let k = 0; k < 4; k++) m.add(x, h, z, [120, 90, 70]);
+    }
+  return m;
+};
+test('chairs pushed up to a table are not called a couch, but a couch is', () => {
+  // a narrow table with a row of slim chairs along it, and gaps between them
+  const chairs = [-1, -0.6, -0.2, 0.2, 0.6, 1].flatMap((x) => [
+      [x, x + 0.2, -0.75, -0.3, 0.45],
+      [x, x + 0.2, -0.3, -0.12, 0.85],
+    ]),
+    row = blocks([[-1, 1.2, -0.95, -0.75, 0.56], ...chairs]),
+    big = (m) => namesIn(m).sort((a, b) => b.cells.length - a.cells.length)[0].kind;
+  assert.equal(big(row), 'furniture');
+  const couch = [
+    [-1, 1, -1, -0.4, 0.45],
+    [-1, 1, -1.2, -1, 0.85],
+  ];
+  assert.equal(big(blocks(couch)), 'couch');
+  // and without a sure name, a hole describes it by its height
+  for (let s = 1; s < 7; s++)
+    for (const h of designCourse(row, s, 6).holes) assert.ok(!/couch|furniture/i.test(h.why || ''), h.why);
+});
+test('a room with one good climb does not use it in nearly every course', () => {
+  const m = blocks([
+    [-1.7, -1.1, -1.7, -1.1, 0.5],
+    [1, 1.7, -1.7, -1, 0.75],
+    [1, 1.7, 1, 1.7, 0.8],
+  ]);
+  let climbs = 0;
+  const drops = new Set();
+  for (let s = 1; s <= 24; s++) {
+    const holes = designCourse(m, s, 4).holes;
+    if (holes.some((h) => h.kind === 'climb')) climbs++;
+    for (const h of holes) if (h.kind === 'drop') drops.add(h.tee.map((v) => v.toFixed(1)).join());
+  }
+  console.log(`  a climb in ${climbs} of 24 courses, and drops from ${drops.size} places`);
+  assert.ok(climbs >= 4 && climbs <= 17, `${climbs} of 24`);
+  assert.ok(drops.size >= 2);
+});

@@ -109,6 +109,14 @@ function likeWall(R, cells) {
   return up > edge * 0.35 && open < edge * 0.05;
 }
 
+// A couch has a tidy outline. Chairs pushed up to a table, or a row of them, can be the same size and height, with a
+// seat and a back too, but their outline is ragged. How much of it is edge tells the two apart.
+const RAGGED = 0.43;
+function ragged(cells) {
+  const mine = new Set(cells);
+  return cells.filter((i) => sides(i).some((j) => !mine.has(j))).length > cells.length * RAGGED;
+}
+
 function guess(cells, R) {
   const hs = cells.map((i) => R.tall[i]).sort((a, b) => a - b),
     q = (k) => hs[Math.floor((hs.length - 1) * k)],
@@ -123,7 +131,7 @@ function guess(cells, R) {
   else if (h > 0.95 && !backed && size > 0.8) kind = q(0.5) < 1.2 ? 'table' : 'furniture';
   else if (h > 0.95 && !backed) kind = 'shelf';
   else if (h < 0.1) kind = size < 0.02 ? 'toy' : 'book';
-  else if (backed) kind = size > 0.75 ? 'couch' : 'chair';
+  else if (backed) kind = size <= 0.75 ? 'chair' : ragged(cells) ? 'furniture' : 'couch';
   // a bed is level, and a big uneven patch is a pile of boxes or the like
   else if (size > 2.1 && h < 0.75) kind = q(0.85) - q(0.15) > 0.14 ? 'box' : 'bed';
   // too low for a table
