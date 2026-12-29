@@ -210,8 +210,10 @@ function tip(text, ms = Math.max(5000, text.length * 75)) {
 
 // ---- Building a course ----
 // Gives how many holes there are, or null if a newer course took over
+let designing = 0; // goes up whenever an older course is no longer wanted
 // How many holes to design: the whole round, or this room's part of a House Tour
 async function design(quiet, count = S.tour ? S.tour.legs[S.tour.leg] : S.count) {
+  const mine = ++designing;
   if (!quiet) busy('Reading your room…');
   let got;
   try {
@@ -220,7 +222,7 @@ async function design(quiet, count = S.tour ? S.tour.legs[S.tour.leg] : S.count)
     console.error(e);
     got = { holes: [] };
   }
-  if (!got) return null;
+  if (!got || mine !== designing) return null;
   if (got.holes.length) {
     Object.assign(S, got, { turned: [] });
     if (S.tour) S.holes = tourHoles(got.holes);
@@ -971,6 +973,7 @@ $('tour').onclick = () => playTour();
 let visit = 0;
 async function enterRoom(r, note, moved) {
   const mine = ++visit;
+  designing++; // the start screen's course may still be on its way
   S.phase = 'build';
   screen('');
   await curtain(ROOMS[r].name, note);
@@ -1854,6 +1857,7 @@ $('skip').onclick = () => finish(true);
 async function leave() {
   if (S.eyes) return leaveAR();
   visit++;
+  designing++;
   S.phase = 'build'; // nothing else happens in this room
   screen('');
   await curtain('Room Links');

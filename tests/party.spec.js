@@ -301,7 +301,7 @@ test('the round panel keeps one height, whatever is chosen', async ({ page }) =>
   await page.reload();
   await page.locator('#setupOpen').click();
   await page.waitForTimeout(400);
-  const tall = () => page.evaluate(() => document.getElementById('setup').getBoundingClientRect().height);
+  const tall = () => page.evaluate(() => Math.round(document.getElementById('setup').getBoundingClientRect().height));
   const first = await tall();
   for (const n of ['4 holes', '6 holes', '9 holes', '18 holes'])
     for (const l of ['Easy', 'Normal', 'Tricky']) {

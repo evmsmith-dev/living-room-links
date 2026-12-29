@@ -930,3 +930,27 @@ test('when the depth sensor goes quiet, scanning carries on, says so, and recove
   await expect.poll(area, { timeout: 30_000 }).toBeGreaterThan(byRay + 0.5);
   expect(await page.evaluate(() => window.lab.S.eyes.sense.good)).toBeGreaterThan(0);
 });
+
+test('starting a tour the moment the game opens gives the right number of holes', async ({ page }) => {
+  test.setTimeout(150_000);
+  // see how long the start screen's own course takes, then start while the curtain covers its arrival
+  await page.goto('/');
+  const took = await page.evaluate(async () => {
+    const t = performance.now();
+    while (!window.lab?.S.holes?.length) await new Promise((ok) => setTimeout(ok, 5));
+    return performance.now() - t;
+  });
+  for (const early of [300, 200, 120, 60]) {
+    const wait = Math.max(0, took - early);
+    await page.goto('/');
+    await page.evaluate(async (ms) => {
+      await new Promise((ok) => setTimeout(ok, ms));
+      document.querySelector('#count [data-n="4"]').click();
+      document.getElementById('roomsOpen').click();
+      document.getElementById('tour').click();
+    }, wait);
+    await expect(page.locator('#play')).toBeVisible({ timeout: 40_000 });
+    await expect(page.locator('#dots li')).toHaveCount(4);
+    expect(await page.evaluate(() => window.lab.S.tour.legs)).toEqual([2, 2]);
+  }
+});
