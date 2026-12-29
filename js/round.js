@@ -24,7 +24,7 @@ export function lastRound() {
     fine =
       r &&
       Date.now() - r.when < DAY &&
-      [4, 6, 9].includes(r.count) &&
+      [4, 6, 9, 18].includes(r.count) &&
       [0, 1, 2].includes(r.level) &&
       Array.isArray(r.scores) &&
       r.scores.length > 0 &&

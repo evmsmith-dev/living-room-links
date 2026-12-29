@@ -188,34 +188,48 @@ test('the scorecard fits on one screen', async ({ page }) => {
     [360, 640],
   ]) {
     await page.setViewportSize({ width, height });
-    for (const people of [0, 2, 6]) {
-      const over = await page.evaluate((n) => {
-        const { S, card } = window.lab,
-          names = ['Asher', 'Dad', 'Mia', 'Grandma Jo', 'Ben', 'Christopher'].slice(0, n);
-        S.party = n
-          ? {
-              players: names.map((name, color) => ({ name, color })),
-              stats: names.map((_, i) => ({
-                aces: i === 0 ? 2 : 0,
-                air: i === 1 ? 1 : 0,
-                lost: i === 0 ? 1 : 0,
-                bumps: i,
-                tricks: i,
-              })),
-            }
-          : null;
-        S.scores = Array.from({ length: 9 }, (_, i) => ({
-          name: 'The Obstacle Course',
-          par: 3,
-          trick: 1,
-          strokes: n ? names.map((_, k) => 1 + ((i + k) % 5)) : 1 + (i % 5),
-        }));
-        card();
-        const c = document.getElementById('card');
-        return [c.scrollHeight - c.clientHeight, c.scrollWidth - c.clientWidth];
-      }, people);
-      if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/fit-${width}-${people}.png` });
-      expect.soft(over, `${people} players on ${width} by ${height}`).toEqual([0, 0]);
+    for (const [people, holes] of [
+      [0, 9],
+      [2, 9],
+      [6, 9],
+      [0, 18],
+      [2, 18],
+      [3, 18],
+      [6, 18],
+    ]) {
+      const over = await page.evaluate(
+        ([n, holes]) => {
+          const { S, card } = window.lab,
+            names = ['Asher', 'Dad', 'Mia', 'Grandma Jo', 'Ben', 'Christopher'].slice(0, n);
+          S.party = n
+            ? {
+                players: names.map((name, color) => ({ name, color })),
+                stats: names.map((_, i) => ({
+                  aces: i === 0 ? 2 : 0,
+                  air: i === 1 ? 1 : 0,
+                  lost: i === 0 ? 1 : 0,
+                  bumps: i,
+                  tricks: i,
+                })),
+              }
+            : null;
+          S.scores = Array.from({ length: holes }, (_, i) => ({
+            name: 'The Obstacle Course',
+            par: 3,
+            trick: 1,
+            strokes: n ? names.map((_, k) => 1 + ((i + k) % 5)) : 1 + (i % 5),
+          }));
+          card();
+          const c = document.getElementById('card');
+          return [c.scrollHeight - c.clientHeight, c.scrollWidth - c.clientWidth];
+        },
+        [people, holes],
+      );
+      if (process.env.SHOTS) {
+        await page.waitForTimeout(350);
+        await page.screenshot({ path: `${process.env.SHOTS}/fit-${width}-${people}-${holes}.png` });
+      }
+      expect.soft(over, `${people} players, ${holes} holes on ${width} by ${height}`).toEqual([0, 0]);
     }
   }
 });
@@ -241,7 +255,6 @@ test('the start screen and every panel fit without scrolling, whatever they have
             ? 'AR stops when the screen locks or another app opens. Tap Play in my room and scan again to carry on from hole 10.'
             : '';
         $('setupLine').textContent = state === 'party' ? 'Party of 6, 9 holes, Normal' : 'Just me, 9 holes, Normal';
-        $('setupBest').hidden = false;
         $('setupBest').textContent =
           state === 'party' ? 'Asher, Dad, Mia, Grandma Jo, Ben, Christopher' : 'Your best: 12 under par';
         for (const id of ['updateBox', 'roundBox', 'reportBox']) $(id).hidden = state === 'plain';
@@ -265,7 +278,7 @@ test('the start screen and every panel fit without scrolling, whatever they have
       const over = await page.evaluate((id) => {
         const $ = (q) => document.getElementById(q);
         // everything it could ever show
-        for (const q of ['bestLine', 'partyLine', 'install', 'swap', 'change']) $(q).hidden = false;
+        for (const q of ['partyLine', 'install', 'swap', 'change']) $(q).hidden = false;
         $('bestLine').textContent = 'Your best for 9 holes on Normal: 12 under par';
         $('partyLine').textContent = 'Asher, Dad, Mia  Change';
         if (id === 'scanMenu')
@@ -281,4 +294,29 @@ test('the start screen and every panel fit without scrolling, whatever they have
       expect.soft(over, `${id} on ${width} by ${height}`).toEqual([0, 0]);
     }
   }
+});
+
+test('the round panel keeps one height, whatever is chosen', async ({ page }) => {
+  await page.evaluate(() => localStorage.setItem('links-best', JSON.stringify({ '1-4': -4 })));
+  await page.reload();
+  await page.locator('#setupOpen').click();
+  await page.waitForTimeout(400);
+  const tall = () => page.evaluate(() => document.getElementById('setup').getBoundingClientRect().height);
+  const first = await tall();
+  for (const n of ['4 holes', '6 holes', '9 holes', '18 holes'])
+    for (const l of ['Easy', 'Normal', 'Tricky']) {
+      await page.getByRole('button', { name: n, exact: true }).click();
+      await page.getByRole('button', { name: l, exact: true }).click();
+      expect(await tall(), `${n} on ${l}`).toBe(first);
+    }
+  await expect(page.locator('#bestLine')).toContainText('9 holes at most');
+  await page.getByRole('button', { name: '4 holes', exact: true }).click();
+  await expect(page.locator('#bestLine')).toHaveText('No score yet for 4 holes on Tricky');
+  // and with a party's names in the same spot
+  await page.getByRole('button', { name: 'Party', exact: true }).click();
+  await page.locator('#partyGo').click();
+  await page.locator('#setupOpen').click();
+  await page.waitForTimeout(400);
+  await expect(page.locator('#partyLine')).toBeVisible();
+  expect(await tall()).toBe(first);
 });

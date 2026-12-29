@@ -1342,7 +1342,7 @@ export function drawBall(b, show, playing, eyeWorld) {
   if (shown) shown.flag.rotation.y = Math.atan2(eye.x - shown.flag.position.x, eye.z - shown.flag.position.z);
 }
 
-// ---- Practice rooms ----
+// ---- Play anywhere rooms ----
 export const pieces = [];
 export function showRoom(room) {
   if (roomGroup) root.remove(roomGroup);
@@ -1353,6 +1353,14 @@ export function showRoom(room) {
   const [w, d] = room.size;
   const mat = (c, r = 0.85) => new THREE.MeshStandardMaterial({ color: c, roughness: r });
   const planks = paper(room.floor, (g, r) => {
+    if (room.outdoors) {
+      // grass
+      for (let i = 0; i < 1400; i++) {
+        g.fillStyle = r() < 0.5 ? '#ffffff1c' : '#0a3a1424';
+        g.fillRect(r() * 256, r() * 256, 1.5, 3 + r() * 5);
+      }
+      return;
+    }
     for (let y = 0; y < 8; y++) {
       g.fillStyle = r() < 0.5 ? '#ffffff12' : '#00000010';
       g.fillRect(0, y * 32, 256, 32);
@@ -1371,14 +1379,15 @@ export function showRoom(room) {
   floor.receiveShadow = true;
   floor.material.polygonOffset = true;
   floor.material.polygonOffsetFactor = 1;
+  const high = room.outdoors ? 1.1 : 2.3; // a fence, or walls
   const shell = new THREE.Mesh(
-    new THREE.BoxGeometry(w, 2.3, d),
+    new THREE.BoxGeometry(w, high, d),
     new THREE.MeshStandardMaterial({ color: room.wall, side: THREE.BackSide, roughness: 1 }),
   );
   shell.material = [0, 1, 2, 3, 4, 5].map((i) =>
     i === 2 || i === 3 ? new THREE.MeshBasicMaterial({ visible: false }) : shell.material,
   );
-  shell.position.y = 1.15;
+  shell.position.y = high / 2;
   shell.receiveShadow = true;
   roomGroup.add(floor, shell);
   const skirt = new THREE.Mesh(
@@ -1388,6 +1397,7 @@ export function showRoom(room) {
     ),
   );
   skirt.position.y = 0.045;
+  skirt.visible = !room.outdoors;
   roomGroup.add(skirt);
   for (const [x, z, rw, rd, c] of room.rugs) {
     const rug = new THREE.Mesh(new RoundedBoxGeometry(rw, 0.008, rd, 2, 0.004), mat(c, 1)),

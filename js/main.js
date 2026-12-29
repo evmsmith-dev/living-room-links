@@ -4,8 +4,9 @@ import { field, surfaceAt } from './course.js';
 import * as builder from './builder.js';
 import { NAMES, USES, CHOICES, FLOORS, GONE, BARE, SOLID, thingAt } from './found.js';
 import { pack } from './report.js';
+import { today, courseFor, dailyScore, keepDaily } from './daily.js';
 import { keepRound, dropRound, lastRound, bestFor, tryBest } from './round.js';
-import { ROOMS, copyRoom, mapRoom } from './rooms.js';
+import { ROOMS, LEGS, copyRoom, mapRoom } from './rooms.js';
 import { newBall, putt, roll, rollAll, foresee, rattle, wake, rescue } from './physics.js';
 import * as W from './world.js';
 import { canAR, startAR } from './ar.js';
@@ -51,10 +52,54 @@ const S = {
 };
 const cam = { az: 0.6, el: 0.85, dist: 2.1, to: new THREE.Vector3(), now: new THREE.Vector3() };
 
+// Shows something, or lets it animate away before hiding it
+const leaving = new Map();
+function show(id, on) {
+  const el = $(id);
+  clearTimeout(leaving.get(id));
+  if (on) {
+    el.classList.remove('leaving');
+    el.inert = el.hidden = false;
+    return;
+  }
+  if (el.hidden) return;
+  const gone = () => {
+    el.classList.remove('leaving');
+    el.inert = false;
+    el.hidden = true;
+  };
+  if (W.calm) return gone();
+  el.classList.add('leaving');
+  el.inert = true;
+  leaving.set(id, setTimeout(gone, 230));
+}
 function screen(name) {
-  shutPanel(true);
+  shutPanel();
   for (const s of ['start', 'scan', 'play', 'done', 'card', 'party', 'pass', 'ask', 'what', 'report'])
-    $(s).hidden = !(s === name || (s === 'play' && name === 'move'));
+    show(s, s === name || (s === 'play' && name === 'move'));
+}
+// ---- The curtain covers the change from one room to another. Never in AR, where people need to see. ----
+const wait = (ms) => new Promise((ok) => setTimeout(ok, W.calm ? 0 : ms));
+let fell = 0;
+async function curtain(title, note = '') {
+  const el = $('curtain');
+  el.children[1].textContent = title;
+  el.children[2].textContent = note;
+  el.classList.remove('up');
+  el.hidden = false;
+  fell = performance.now();
+  await wait(340);
+}
+async function lift() {
+  const el = $('curtain');
+  // long enough to read
+  await wait(Math.max(0, (el.children[2].textContent ? 1100 : 400) - (performance.now() - fell)));
+  const drop = fell;
+  el.classList.add('up');
+  await wait(380);
+  if (drop !== fell) return; // it came down again meanwhile
+  el.hidden = true;
+  el.classList.remove('up');
 }
 const ICONS = {
   star: 'M12 3.200l2.700 5.600 6.100.8-4.500 4.200 1.200 6.100L12 16.900l-5.500 3 1.200-6.100-4.500-4.200 6.100-.8z',
@@ -86,9 +131,10 @@ function icon(id, name, label, state) {
 }
 // ---- Panels that slide up over the screen ----
 let panel = null,
-  watcher = null;
+  watcher = null,
+  cameFrom = null; // the panel that opened Your round
 function openPanel(id) {
-  shutPanel(true);
+  shutPanel();
   panel = id;
   // it may still be sliding away from last time
   for (const el of [$('dim'), $(id)]) {
@@ -127,12 +173,34 @@ for (const b of document.querySelectorAll('.panel .shut')) b.onclick = () => shu
 addEventListener('keydown', (e) => e.key === 'Escape' && shutPanel());
 for (const [button, id] of [
   ['setupOpen', 'setup'],
-  ['roomsOpen', 'roomPanel'],
   ['settingsOpen', 'settings'],
   ['menuOpen', 'menu'],
   ['scanMenuOpen', 'scanMenu'],
 ])
-  $(button).onclick = () => openPanel(id);
+  $(button).onclick = () => {
+    cameFrom = null;
+    openPanel(id);
+  };
+$('roomsOpen').onclick = () => openPlaces();
+$('anySetup').onclick = () => {
+  openPanel('setup');
+  cameFrom = 'roomPanel';
+};
+$('setup').querySelector('.shut').onclick = () => {
+  if (cameFrom) openPlaces();
+  else shutPanel();
+};
+function openPlaces() {
+  cameFrom = null;
+  const day = today(),
+    d = courseFor(day, ROOMS.length),
+    mine = dailyScore(day),
+    legs = LEGS[S.count];
+  $('daily').lastElementChild.textContent =
+    `${ROOMS[d.room].name} today\n${mine === null ? '6 holes, Normal' : `You: ${versusPar(mine)}`}`;
+  $('tour').lastElementChild.textContent = `${S.count} holes in ${legs.length} rooms`;
+  openPanel('roomPanel');
+}
 let tipT;
 function tip(text, ms = Math.max(5000, text.length * 75)) {
   $('tip').textContent = text;
@@ -142,19 +210,56 @@ function tip(text, ms = Math.max(5000, text.length * 75)) {
 
 // ---- Building a course ----
 // Gives how many holes there are, or null if a newer course took over
-async function design(quiet) {
+// How many holes to design: the whole round, or this room's part of a House Tour
+async function design(quiet, count = S.tour ? S.tour.legs[S.tour.leg] : S.count) {
   if (!quiet) busy('Reading your room…');
   let got;
   try {
-    got = await builder.design(map, { seed: S.seed, count: S.count, level: S.level }, (text) => quiet || busy(text));
+    got = await builder.design(map, { seed: S.seed, count, level: S.level }, (text) => quiet || busy(text));
   } catch (e) {
     console.error(e);
     got = { holes: [] };
   }
   if (!got) return null;
-  if (got.holes.length) Object.assign(S, got, { turned: [] });
+  if (got.holes.length) {
+    Object.assign(S, got, { turned: [] });
+    if (S.tour) S.holes = tourHoles(got.holes);
+  }
   busy();
   return got.holes.length;
+}
+// ---- House Tour: one round that moves from room to room ----
+const holesBefore = (k) => S.tour.legs.slice(0, k).reduce((a, n) => a + n, 0);
+// This room's holes, with blanks for the ones already played and the ones in rooms to come
+function tourHoles(list) {
+  const { legs, leg } = S.tour,
+    from = holesBefore(leg),
+    blank = (_, i) => ({ number: i + 1, trick: null, blank: true });
+  legs[leg] = list.length;
+  return [
+    ...Array.from({ length: from }, blank),
+    ...list.map((h, i) => ({ ...h, made: i, number: from + i + 1 })),
+    ...Array.from({ length: holesBefore(legs.length) - from - list.length }, blank),
+  ];
+}
+// Which room a hole is in
+function legAt(i) {
+  let k = 0;
+  while (k < S.tour.legs.length - 1 && i >= holesBefore(k + 1)) k++;
+  return k;
+}
+function enterLeg(k) {
+  const T = S.tour,
+    from = holesBefore(k) + 1,
+    to = from + T.legs[k] - 1;
+  T.leg = k;
+  S.seed = T.seed + k * 17;
+  return enterRoom(T.rooms[k], `Holes ${from} to ${to} of ${holesBefore(T.legs.length)}`);
+}
+// The next hole, which may be in the next room
+function goTo(i) {
+  if (S.tour && legAt(i) !== S.tour.leg) return enterLeg(legAt(i));
+  startHole(i);
 }
 function busy(text = '') {
   $('busy').hidden = !text;
@@ -206,10 +311,15 @@ function startHole(i) {
 // ---- Swapping a hole ----
 // Anyone can turn a hole down until the first putt on it
 const canSwap = () =>
-  S.phase === 'aim' && !S.aim && !S.strokes && !S.ball.moving && (!S.party || S.party.seats.every((q) => !q.strokes));
+  !S.daily &&
+  S.phase === 'aim' &&
+  !S.aim &&
+  !S.strokes &&
+  !S.ball.moving &&
+  (!S.party || S.party.seats.every((q) => !q.strokes));
 $('swap').onclick = async () => {
   if (!canSwap()) return;
-  shutPanel(true);
+  shutPanel();
   const at = S.at,
     holes = S.holes;
   S.phase = 'build';
@@ -217,7 +327,12 @@ $('swap').onclick = async () => {
   busy('Finding a different hole…');
   let h = null;
   try {
-    h = await builder.swap(map, S.R, { seed: S.seed, level: S.level, holes, avoid: S.turned });
+    h = await builder.swap(map, S.R, {
+      seed: S.seed,
+      level: S.level,
+      holes: holes.filter((q) => !q.blank),
+      avoid: S.turned,
+    });
   } catch (e) {
     console.error(e);
   }
@@ -268,7 +383,7 @@ async function inventTricks() {
         h = [...holes.slice(S.at), ...holes.slice(0, S.at)].find((q) => q.trick === undefined);
       // a new course or a swap comes first, and starts this again
       if (!h || !['aim', 'roll', 'done', 'pass', 'wait', 'replay', 'card'].includes(S.phase)) break;
-      const k = await builder.trick(h.number - 1, holes, S.level);
+      const k = await builder.trick(h.made ?? h.number - 1, holes, S.level);
       if (S.R !== R) continue;
       // in a party everyone gets the same chance, so not once someone has putted
       const late = h === S.holes[S.at] && S.party?.seats.some((q) => q.strokes);
@@ -380,7 +495,7 @@ function dealHole(h) {
   passPhone('First up');
 }
 function passPhone(word = 'Pass to') {
-  shutPanel(true);
+  shutPanel();
   const P = S.party,
     p = P.players[me()],
     seat = P.seats[me()];
@@ -404,7 +519,7 @@ function passPhone(word = 'Pass to') {
     ? `Putt ${seat.strokes + 1} on hole ${S.at + 1}`
     : `Hole ${S.at + 1}, ${S.holes[S.at].name}`;
   list($('passScores'), S.scores.length ? standings(P.players, S.scores) : [], (r) => ['', r.total]);
-  $('pass').hidden = false;
+  show('pass', true);
   $('ready').focus({ preventScroll: true });
 }
 // The others' balls wait where they stopped, and can be hit. A ball still on the tee, or in the cup, isn't there.
@@ -440,7 +555,7 @@ function bumped() {
 $('ready').onclick = () => {
   const P = S.party,
     p = P.players[me()];
-  $('pass').hidden = true;
+  show('pass', false);
   S.phase = 'aim';
   sound.blip(7);
   $('holeNo').style.cssText = `background:${COLORS[p.color].c};color:${COLORS[p.color].ink}`;
@@ -476,6 +591,13 @@ function partyRest(news) {
   }
   return false;
 }
+// What the button after a hole says
+const nextWord = (last) =>
+  S.scores.length >= S.holes.length
+    ? last
+    : S.tour && legAt(S.scores.length) !== S.tour.leg
+      ? `On to the ${ROOMS[S.tour.rooms[legAt(S.scores.length)]].name.toLowerCase()}`
+      : 'Next hole';
 function partyNext() {
   const P = S.party;
   if (!P || !['wait', 'done'].includes(S.phase)) return; // the party ended while we waited
@@ -499,7 +621,7 @@ function partyNext() {
     `Hole ${S.scores.length} of ${Math.max(S.holes.length, S.scores.length)}. Fewest putts wins.`;
   $('soFar').textContent = '';
   list($('doneList'), standings(P.players, S.scores), (r) => [`${here[r.seat]} here`, r.total]);
-  $('next').textContent = S.scores.length >= S.holes.length ? 'See who won' : 'Next hole';
+  $('next').textContent = nextWord('See who won');
   screen('done');
 }
 // Places, balls and names, with whatever cells() adds
@@ -525,46 +647,70 @@ function list(el, rows, cells) {
     }),
   );
 }
+// Like a paper scorecard: holes along the top, then par and a row for each player. Each player is what to show
+// at the start of the row, and how to read their putts. Eighteen holes go in two halves.
+function sideways(players) {
+  const row = (tag, cells) => {
+      const tr = document.createElement('tr');
+      tr.append(
+        ...cells.map((c) => {
+          const q = document.createElement(tag);
+          q.append(c);
+          return q;
+        }),
+      );
+      return tr;
+    },
+    all = S.scores,
+    long = all.length > 9,
+    sum = (list, k) => list.reduce((a, s) => a + k(s), 0),
+    par = (s) => s.par,
+    halves = long ? [all.slice(0, 9), all.slice(9)] : [all];
+  $('card').classList.toggle('long', long);
+  if (long && players.length > (innerHeight < 720 ? 2 : 3)) {
+    // there's no room for every hole, so each half is added up
+    $('heads').replaceChildren(row('th', ['', 'Holes 1–9', `Holes 10–${all.length}`]));
+    $('rows').replaceChildren(
+      row('td', ['Par', ...halves.map((q) => sum(q, par))]),
+      ...players.map(([who, putts]) => row('td', [who.cloneNode(true), ...halves.map((q) => sum(q, putts))])),
+    );
+    return;
+  }
+  const part = (list, from) => [
+    row('th', ['Hole', ...list.map((_, i) => from + i + 1), ...(long ? ['Sum'] : [])]),
+    row('td', ['Par', ...list.map(par), ...(long ? [sum(list, par)] : [])]),
+    ...players.map(([who, putts]) =>
+      row('td', [
+        who.cloneNode?.(true) || who,
+        ...list.map((s) => {
+          const q = document.createElement('i'),
+            n = putts(s);
+          q.textContent = n;
+          q.className = n < s.par ? 'under' : n > s.par ? 'over' : '';
+          return q;
+        }),
+        ...(long ? [sum(list, putts)] : []),
+      ]),
+    ),
+  ];
+  const [head, ...rest] = part(halves[0], 0);
+  $('heads').replaceChildren(head);
+  $('rows').replaceChildren(...rest, ...(long ? part(halves[1], 9) : []));
+}
 function partyCard() {
   const P = S.party,
     rows = standings(P.players, S.scores),
     won = rows.filter((r) => r.place === 1);
   $('cardTitle').textContent = won.length > 1 ? 'It’s a tie!' : `${won[0].name} wins!`;
   list($('cardList'), rows, (r) => [versusPar(r.over), r.total]);
-  const row = (tag, cells) => {
-    const tr = document.createElement('tr');
-    tr.append(
-      ...cells.map((c) => {
-        const q = document.createElement(tag);
-        q.append(c);
-        return q;
-      }),
-    );
-    return tr;
-  };
-  // Like a paper scorecard: holes along the top, then a row for each player in finishing order
-  const ball = (r) => {
-    const d = dot(r.color);
-    d.role = 'img';
-    d.ariaLabel = r.name;
-    return d;
-  };
   $('card').classList.toggle('crowd', rows.length > 3);
-  $('heads').replaceChildren(row('th', ['Hole', ...S.scores.map((_, i) => i + 1)]));
-  $('rows').replaceChildren(
-    row('td', ['Par', ...S.scores.map((s) => s.par)]),
-    ...rows.map((r) =>
-      row('td', [
-        ball(r),
-        ...S.scores.map((s) => {
-          const q = document.createElement('i'),
-            n = s.strokes[r.seat];
-          q.textContent = n;
-          q.className = n < s.par ? 'under' : n > s.par ? 'over' : '';
-          return q;
-        }),
-      ]),
-    ),
+  sideways(
+    rows.map((r) => {
+      const d = dot(r.color);
+      d.role = 'img';
+      d.ariaLabel = r.name;
+      return [d, (s) => s.strokes[r.seat]];
+    }),
   );
   const prizes = awards(P.players, P.stats);
   $('awards').hidden = !prizes.length;
@@ -679,7 +825,9 @@ $('partyGo').onclick = () => {
   if (problem) return;
   crew.on = true;
   drawWho();
+  const back = cameFrom;
   screen('start');
+  if (back) openPlaces();
 };
 $('partyBack').onclick = () => {
   if (nameProblem(crew.people.map((p) => p.name))) crew.on = false;
@@ -790,25 +938,60 @@ function faceCup() {
 
 // old is an unfinished round to carry on with
 function playRoom(r, old = null) {
-  sound.wakeSound();
-  S.eyes = null;
-  S.roomAt = r;
-  S.room = copyRoom(ROOMS[r]);
+  startRound(old);
   S.seed = old ? old.seed : 1 + ((Math.random() * 1000) | 0);
+  enterRoom(r, `${S.count} holes, ${LEVEL[S.level]}`, old?.things);
+}
+function startRound(old) {
+  sound.wakeSound();
+  S.eyes = S.tour = S.daily = null;
   S.scores = old ? old.scores : [];
   S.kept = S.keptParty = null;
-  if (old) {
-    S.party = null;
-    old.things?.forEach(([x, z], i) => S.room.things[i] && Object.assign(S.room.things[i], { x, z }));
-  } else gather();
-  W.things.night = false;
-  lampLabel();
+  if (old) S.party = null;
+  else gather();
+}
+function playTour(old = null) {
+  startRound(old);
+  const seed = old ? old.tour.seed : 1 + ((Math.random() * 1000) | 0),
+    legs = [...LEGS[S.count]],
+    left = ROOMS.map((_, i) => i),
+    rooms = old ? old.tour.rooms : legs.map(() => left.splice((Math.random() * left.length) | 0, 1)[0]);
+  S.tour = { seed, legs, rooms, leg: 0 };
+  enterLeg(legAt(S.scores.length));
+}
+function playDaily(old = null) {
+  startRound(old);
+  S.daily = old ? old.daily : today();
+  const d = courseFor(S.daily, ROOMS.length);
+  Object.assign(S, { seed: d.seed, count: d.count, level: d.level });
+  enterRoom(d.room, 'Daily course, the same for everyone');
+}
+$('daily').onclick = () => playDaily();
+$('tour').onclick = () => playTour();
+let visit = 0;
+async function enterRoom(r, note, moved) {
+  const mine = ++visit;
   S.phase = 'build';
   screen('');
+  await curtain(ROOMS[r].name, note);
+  if (mine !== visit) return;
+  // nothing to draw or play until the new room is ready
+  S.ball = null;
+  S.holes = [];
+  S.at = 0;
+  S.roomAt = r;
+  S.room = copyRoom(ROOMS[r]);
+  moved?.forEach(([x, z], i) => S.room.things[i] && Object.assign(S.room.things[i], { x, z }));
+  W.things.night = false;
+  lampLabel();
   W.clearHole();
-  buildRoom().then((n) => n && S.phase === 'build' && startHole(S.scores.length));
+  const n = await buildRoom(true);
+  if (mine !== visit || S.phase !== 'build') return;
+  if (n) startHole(S.scores.length);
+  else menu();
+  lift();
 }
-function buildRoom(quiet) {
+function buildRoom(quiet, count) {
   map.marks = [];
   map.fixes = [];
   map.stairs = null;
@@ -816,7 +999,7 @@ function buildRoom(quiet) {
   mapRoom(map, S.room);
   W.showRoom(S.room);
   W.backdrop(true);
-  return design(quiet);
+  return design(quiet, count);
 }
 function lampLabel() {
   icon('lamp', W.things.night ? 'lampOff' : 'lampOn', 'Lights', W.things.night ? 'Off' : 'On');
@@ -829,7 +1012,9 @@ function menu() {
   W.ballColor(null);
   W.otherBalls([]);
   $('holeNo').style.cssText = '';
-  S.eyes = null;
+  S.eyes = S.tour = S.daily = null;
+  S.count = S.picked;
+  S.level = S.pickedLevel;
   S.seed = 3;
   S.room = copyRoom(ROOMS[0]);
   W.things.night = false;
@@ -837,7 +1022,7 @@ function menu() {
   S.holes = [];
   S.ball = null;
   busy();
-  buildRoom(true).then((n) => {
+  buildRoom(true, 6).then((n) => {
     if (!n || !['menu', 'party'].includes(S.phase)) return;
     S.at = Math.max(
       0,
@@ -877,7 +1062,7 @@ $('ar').onclick = async () => {
     });
   } catch {
     $('arNote').textContent =
-      'AR didn’t start. Allow the camera for this site, then try again. The practice rooms still work.';
+      'AR didn’t start. Allow the camera for this site, then try again. Play anywhere still works.';
     return;
   } finally {
     $('ar').disabled = false;
@@ -887,6 +1072,8 @@ $('ar').onclick = async () => {
   S.use = null;
   key();
   S.seen = [];
+  S.tour = S.daily = null;
+  S.count = Math.min(9, S.picked); // longer is too much holding up a phone, and too hard on the battery
   S.stairs = false;
   S.sightings = 0;
   S.gaps = [];
@@ -1062,13 +1249,13 @@ function ask(f) {
   $('useIt').hidden = !(f.wanted || f.use === 1 || f.use === 2);
   $('useIt').textContent = f.wanted ? 'Stop using this' : 'Use this one';
   $('what').scrollTop = 0;
-  $('what').hidden = false;
+  show('what', true);
   $('whatTitle').focus({ preventScroll: true });
 }
 function rename(kind, flat) {
   const f = asking,
     mine = new Set(f.cells);
-  $('what').hidden = true;
+  show('what', false);
   // A new name replaces any earlier one for the same place, and only one staircase is used
   map.fixes = map.fixes.filter(
     (q) => (q.flat !== flat || !q.cells.some((i) => mine.has(i))) && !(kind === 'stairs' && q.kind === 'stairs'),
@@ -1097,7 +1284,7 @@ $('useIt').onclick = () => {
     name = NAMES[f.kind].toLowerCase(),
     mine = new Set(f.cells),
     had = f.wanted;
-  $('what').hidden = true;
+  show('what', false);
   map.wants = map.wants.filter((w) => !w.cells.some((i) => mine.has(i)));
   if (!had) map.wants = [...map.wants, { x: f.c[0], z: f.c[1], cells: f.cells }].slice(-3);
   label(
@@ -1112,7 +1299,7 @@ $('useIt').onclick = () => {
   sound.blip(had ? 2 : 12);
   hint(had ? `OK, the ${name} is back in the shuffle.` : `The ${name} will get a hole if there’s room.`, 2500);
 };
-$('whatBack').onclick = () => ($('what').hidden = true);
+$('whatBack').onclick = () => show('what', false);
 
 // ---- Problem reports ----
 const SAVED = 'links-report';
@@ -1126,30 +1313,41 @@ try {
 const LEVEL = ['Easy', 'Normal', 'Tricky'];
 function offerRound() {
   const r = lastRound(),
-    usable = r && !S.kept && (r.ar ? !$('ar').hidden : ROOMS[r.room]);
+    usable = r && !S.kept && (r.ar ? !$('ar').hidden : ROOMS[r.room]),
+    where = r?.tour ? 'the House Tour' : r?.daily ? 'a daily course' : r?.ar ? 'your room' : null;
   $('roundBox').hidden = !usable;
   if (usable)
     $('roundBox').firstElementChild.textContent =
-      `You played ${r.scores.length} of ${r.total} holes in ${r.ar ? 'your room' : `the ${ROOMS[r.room].name.toLowerCase()}`}.`;
+      `You played ${r.scores.length} of ${r.total} holes in ${where || `the ${ROOMS[r.room].name.toLowerCase()}`}.`;
   showBest();
 }
 function showBest() {
-  const best = crew.on ? null : bestFor(S.level, S.count);
-  $('bestLine').hidden = best === null;
-  $('bestLine').textContent = `Your best for ${S.count} holes on ${LEVEL[S.level]}: ${versusPar(best || 0)}`;
+  const best = bestFor(S.level, S.count),
+    set = `${S.count} holes on ${LEVEL[S.level]}`;
+  // One of these always shows, so the panel never changes height
+  $('bestLine').hidden = crew.on;
+  $('bestLine').textContent =
+    S.count > 9
+      ? 'In your own room, a round is 9 holes at most.'
+      : best === null
+        ? `No score yet for ${set}`
+        : `Your best for ${set}: ${versusPar(best)}`;
   // the whole setup in one line, on the start screen
-  $('setupLine').textContent =
+  $('setupLine').textContent = $('anySetup').firstElementChild.textContent =
     `${crew.on ? `Party of ${crew.people.length}` : 'Just me'}, ${S.count} holes, ${LEVEL[S.level]}`;
-  $('setupBest').hidden = !crew.on && best === null;
   $('setupBest').textContent = crew.on
     ? crew.people.map((p) => p.name).join(', ')
-    : `Your best: ${versusPar(best || 0)}`;
+    : best === null
+      ? 'No score yet'
+      : `Your best: ${versusPar(best)}`;
 }
 $('roundGo').onclick = () => {
   const r = lastRound();
   if (!r) return offerRound();
+  if (r.daily) return playDaily(r);
   choose(r.count);
   setLevel(r.level);
+  if (r.tour) return playTour(r);
   if (!r.ar) return playRoom(r.room, r);
   S.kept = r.scores;
   S.keptParty = null;
@@ -1169,10 +1367,10 @@ $('wrong').onclick = $('scanWrong').onclick = () => {
     'This saves the shape and colors of the room as small squares, so the problem can be found. It has no photos and no names.';
   $('faults').hidden = false;
   $('reportBack').textContent = 'Cancel';
-  $('report').hidden = false;
+  show('report', true);
   $('reportTitle').focus({ preventScroll: true });
 };
-$('reportBack').onclick = () => ($('report').hidden = true);
+$('reportBack').onclick = () => show('report', false);
 $('faults').onclick = async (e) => {
   const what = e.target.closest('button')?.textContent;
   if (!what) return;
@@ -1188,6 +1386,7 @@ $('faults').onclick = async (e) => {
       when: new Date().toISOString(),
       inAR: !!S.eyes,
       depth: !!S.eyes?.depth,
+      sense: S.eyes?.sense,
       phase: S.phase,
       seed: S.seed,
       count: S.count,
@@ -1285,6 +1484,11 @@ function scanning(t) {
   );
   $('scanGo').disabled = k < 1;
   if (performance.now() < S.hintTill) return;
+  // say so, or it looks as if the game is ignoring the room
+  if (S.eyes.blind) {
+    $('scanTip').textContent = 'The phone isn’t measuring yet. Move it slowly from side to side, in good light.';
+    return;
+  }
   const tight = S.found.find((f) => f.wanted && f.fits === false);
   if (tight && k >= 1) {
     $('scanTip').textContent = `There’s no room to use the ${NAMES[tight.kind].toLowerCase()} yet. It needs ${
@@ -1298,9 +1502,7 @@ function scanning(t) {
         ? S.ready
           ? 'Found your stairs! Now scan more clear floor, until there’s enough to build.'
           : 'Found your stairs! Now look slowly over the floor in front of them, so the ball has somewhere to land.'
-        : Math.floor(t / 6) % 3 === 2
-          ? 'Wondering about the colors? The menu says what each one means.'
-          : 'Look slowly over the floor and along the furniture.'
+        : 'Look slowly over the floor and along the furniture. Colored dots show what’s been scanned.'
       : S.stairs && !S.ready
         ? 'To play your stairs, look slowly over the floor in front of them. Or build a course without them.'
         : S.eyes.depth && Math.floor(t / 7) % 3 === 2
@@ -1515,22 +1717,24 @@ addEventListener('keydown', (e) => {
 
 // ---- Buttons ----
 const choose = (n) => {
-  S.count = n;
+  S.count = S.picked = n;
   for (const b of $('count').children) b.ariaPressed = +b.dataset.n === n;
   showBest();
 };
 const setLevel = (n) => {
-  S.level = n;
+  S.level = S.pickedLevel = n;
   for (const b of $('level').children) b.ariaPressed = +b.dataset.n === n;
   showBest();
 };
 try {
   const n = +localStorage.getItem('links-holes');
-  if ([4, 6, 9].includes(n)) choose(n);
+  choose([4, 6, 9, 18].includes(n) ? n : 6);
   const l = localStorage.getItem('links-level');
-  if (['0', '1', '2'].includes(l)) setLevel(+l);
+  setLevel(['0', '1', '2'].includes(l) ? +l : 1);
 } catch {
   // private browsing: just start at six
+  choose(6);
+  setLevel(1);
 }
 $('count').onclick = (e) => {
   const n = +e.target.dataset.n;
@@ -1556,7 +1760,7 @@ icon('scanX', 'leave', 'Stop scanning', '');
 icon('swap', 'swap', 'Swap this hole', '');
 icon('quit', 'leave', 'Leave the round', '');
 icon('install', 'install', 'Install the app', '');
-// A little floor plan of each practice room
+// A little floor plan of each room
 function plan(r) {
   const c = document.createElement('canvas'),
     [w, d] = r.size,
@@ -1603,7 +1807,7 @@ $('lamp').onclick = () => {
   if (W.things.night) tip('In the dark, fireflies show the way to the cup.', 5000);
 };
 $('change').onclick = () => {
-  shutPanel(true);
+  shutPanel();
   if (S.eyes) {
     W.clearHole();
     W.hideBehind(null);
@@ -1646,30 +1850,37 @@ $('sound').onclick = $('sound2').onclick = () => {
   }
 };
 $('skip').onclick = () => finish(true);
-const leave = () => (S.eyes ? leaveAR() : menu());
+async function leave() {
+  if (S.eyes) return leaveAR();
+  visit++;
+  S.phase = 'build'; // nothing else happens in this room
+  screen('');
+  await curtain('Room Links');
+  menu();
+  lift();
+}
 // Ending a party affects everyone, so check first
 $('quit').onclick = () => {
   shutPanel();
   if (!S.party) return leave();
-  $('ask').hidden = false;
+  show('ask', true);
   $('askStay').focus({ preventScroll: true });
 };
 $('passEnd').onclick = $('quit').onclick;
-$('askStay').onclick = () => ($('ask').hidden = true);
+$('askStay').onclick = () => show('ask', false);
 $('askEnd').onclick = leave;
 $('next').onclick = () => {
   if (S.scores.length >= S.holes.length) return card();
-  startHole(S.scores.length);
+  goTo(S.scores.length);
 };
 $('again').onclick = () => {
   S.scores = [];
   if (S.party) Object.assign(S.party, { order: null, stats: S.party.players.map(noStats) });
-  startHole(0);
+  goTo(0);
 };
 $('home').onclick = () => {
   const inRoom = S.eyes;
-  leave();
-  if (!inRoom) openPanel('roomPanel');
+  leave().then(() => inRoom || openPlaces());
 };
 
 const RESULT = (strokes, n) =>
@@ -1714,6 +1925,8 @@ function finish(skipped) {
       ar: !!S.eyes,
       room: S.eyes ? null : S.roomAt,
       things: S.eyes ? null : S.room.things.map((q) => [q.x, q.z]),
+      tour: S.tour && { seed: S.tour.seed, rooms: S.tour.rooms },
+      daily: S.daily,
       seed: S.seed,
       count: S.count,
       level: S.level,
@@ -1731,14 +1944,15 @@ function finish(skipped) {
     so = versusPar(plus);
   $('soFar').textContent = S.scores.length > 1 ? `${so[0].toUpperCase()}${so.slice(1)} so far` : '';
   $('doneList').hidden = true;
-  $('next').textContent = S.scores.length >= S.holes.length ? 'See the scorecard' : 'Next hole';
+  $('next').textContent = nextWord('See the scorecard');
   const on = () => S.phase === 'done' && screen('done');
   if (!skipped && S.strokes === 1) setTimeout(() => S.phase === 'done' && replay(on), 2000);
   else setTimeout(on, skipped ? 0 : 2100);
 }
 function card() {
   S.phase = 'card';
-  $('card').classList.toggle('many', !!S.party);
+  $('card').classList.toggle('many', !!S.party || S.scores.length > 9);
+  $('card').classList.remove('crowd', 'long');
   $('home').textContent = S.eyes ? 'Leave AR' : 'Change room';
   $('cardList').hidden = $('awards').hidden = !S.party;
   $('bestNote').hidden = !!S.party;
@@ -1752,9 +1966,14 @@ function card() {
     n = sum('strokes') - sum('par');
   $('cardTitle').textContent = n < 0 ? `${-n} under par` : n ? `${n} over par` : 'Level par';
   const set = `${S.scores.length} holes on ${LEVEL[S.level]}`,
-    { old, better } = tryBest(S.level, S.scores.length, n);
-  $('bestNote').textContent =
-    old === null
+    { old, better } = S.daily ? {} : tryBest(S.level, S.scores.length, n),
+    first = S.daily && dailyScore(S.daily),
+    counts = S.daily && keepDaily(S.daily, n);
+  $('bestNote').textContent = S.daily
+    ? first === null
+      ? `That’s today’s score: ${versusPar(counts)}. There’s a new course tomorrow.`
+      : `Today’s score stays ${versusPar(counts)}, from your first round.`
+    : old === null
       ? `Saved as your first score for ${set}.`
       : better
         ? `A new best for ${set}! It was ${versusPar(old)}.`
@@ -1762,6 +1981,10 @@ function card() {
   const tricks = S.scores.filter((s) => s.trick != null),
     won = tricks.filter((s) => s.trick).length;
   if (won) $('bestNote').textContent += ` Trick shots: ${won} of ${tricks.length}.`;
+  if (S.scores.length > 9) {
+    sideways([['You', (s) => s.strokes]]);
+    return screen('card');
+  }
   $('rows').replaceChildren(
     ...[
       ...S.scores.map((s, i) => [i + 1, s.name + (s.trick ? ' ★' : ''), s.par, s.strokes]),
@@ -1883,7 +2106,7 @@ export function tick(ms, frame) {
   before = t;
   S.t = t;
   if (S.eyes && frame) {
-    S.eyes.tick(frame, map, S.phase === 'scan');
+    S.eyes.tick(frame, map, S.phase === 'scan', !['find', 'scan'].includes(S.phase));
     if (S.phase === 'find' || S.phase === 'scan') {
       scanning(t);
       placeLabels();
@@ -1998,7 +2221,7 @@ export function tick(ms, frame) {
     $('play').classList.remove('replaying');
   }
   if ($('swap').hidden === canSwap()) $('swap').hidden = !canSwap();
-  const redo = S.phase === 'aim' && !S.ball.moving;
+  const redo = !S.daily && S.phase === 'aim' && !S.ball.moving; // everyone's daily course is the same
   if ($('change').hidden === redo) $('change').hidden = !redo;
   W.updateWorld(dt, again ? S.show.t : t, S.phase === 'menu' ? null : again ? S.show.b : b);
   if (b) {
@@ -2029,11 +2252,11 @@ W.renderer.setAnimationLoop(tick);
 canAR().then((ok) => {
   $('ar').hidden = !ok;
   if (S.phase === 'menu') offerRound();
-  $('roomsOpen').classList.toggle('go', !ok); // without AR, practice rooms are the way to play
+  $('roomsOpen').classList.toggle('go', !ok); // without AR, this is the way to play
   $('arNote').textContent = ok
     ? ''
     : window.top !== window
-      ? 'This preview can’t use the camera. Try a practice room here. Your own room works once the game is on its own site.'
+      ? 'This preview can’t use the camera. Try Play anywhere instead. Your own room works once the game is on its own site.'
       : 'To play in your own room, open the game in Chrome on an Android phone that supports AR.';
 });
 document.fonts.ready.then(() => S.phase === 'menu' && S.holes[S.at] && W.showHole(S.holes[S.at], S.R));
@@ -2041,6 +2264,7 @@ if (location.hostname === 'localhost')
   window.lab = {
     S,
     card,
+    show,
     field,
     W,
     map,

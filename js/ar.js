@@ -32,18 +32,18 @@ export async function startAR(overlay, onEnd) {
   const space = renderer.xr.getReferenceSpace(),
     viewer = await session.requestReferenceSpace('viewer');
   // One ray down the middle and a fan around it. These still find the floor on phones without depth.
-  const rays = [];
-  for (const [x, y] of [
-    [0, 0],
-    [-0.3, 0],
-    [0.3, 0],
-    [0, -0.4],
-    [0, 0.35],
-    [-0.25, -0.35],
-    [0.25, -0.35],
-    [-0.25, 0.3],
-    [0.25, 0.3],
-  ])
+  const rays = [],
+    FAN = [
+      [-0.3, 0],
+      [0.3, 0],
+      [0, -0.4],
+      [0, 0.35],
+      [-0.25, -0.35],
+      [0.25, -0.35],
+      [-0.25, 0.3],
+      [0.25, 0.3],
+    ];
+  const castRay = async ([x, y]) => {
     try {
       rays.push(
         await session.requestHitTestSource({
@@ -52,6 +52,9 @@ export async function startAR(overlay, onEnd) {
         }),
       );
     } catch {}
+  };
+  await castRay([0, 0]);
+  for (const q of FAN) await castRay(q);
   let probe = null;
   try {
     probe = await session.requestLightProbe();
@@ -66,6 +69,9 @@ export async function startAR(overlay, onEnd) {
     base: 0,
     night: false,
     floorSet: false,
+    blind: false, // scanning, but the depth sensor has gone quiet
+    // for problem reports: how often depth was asked for, came, and had enough in it, and how often it was restarted
+    sense: { asked: 0, came: 0, good: 0, restarts: 0, byRay: 0 },
   };
   // The phone can move its idea of where zero is. Shift the course to match, so it stays on the same floor.
   space.addEventListener?.('reset', (e) => {
@@ -79,7 +85,9 @@ export async function startAR(overlay, onEnd) {
     anchorStart = null,
     rootStart = null,
     ticks = 0,
-    measuring = true,
+    resting = false,
+    lastGood = 0,
+    lastKick = 0,
     pixels = null;
   const shot = cameraReader(session);
   session.addEventListener('end', () => {
@@ -103,6 +111,7 @@ export async function startAR(overlay, onEnd) {
     root.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(-look.x, -look.z));
     root.updateMatrixWorld(true);
     eyes.floorSet = true;
+    lastGood = performance.now();
     // Pin the course to the real floor, so it stays put as the phone learns more about the room
     const at = eyes.hit.result;
     at.createAnchor?.()
@@ -113,18 +122,33 @@ export async function startAR(overlay, onEnd) {
       .catch(() => {});
   };
 
-  eyes.tick = (frame, map, sensing) => {
+  // rest is true once the course is built, when nothing needs measuring
+  eyes.tick = (frame, map, sensing, rest) => {
     ticks++;
-    // Measuring depth is hard work for the phone, so stop between scans, where Chrome allows it
-    if (sensing !== measuring) {
-      measuring = sensing;
+    const now = performance.now();
+    // Measuring depth is hard work for the phone, so stop during play, where Chrome allows it. It can take a while to
+    // start again, so it stays on from the first moment until the course is built.
+    if (rest !== resting) {
+      resting = rest;
+      lastGood = now;
       try {
-        if (sensing) session.resumeDepthSensing?.();
-        else session.pauseDepthSensing?.();
+        if (rest) session.pauseDepthSensing?.();
+        else session.resumeDepthSensing?.();
+      } catch {}
+      if (rest) for (const r of rays.splice(1)) r.cancel?.();
+      else for (const q of FAN) castRay(q);
+    }
+    // The sensor can go quiet: just after starting, in poor light, or when the phone is held still
+    const quiet = sensing && eyes.floorSet && now - lastGood;
+    eyes.blind = quiet > 1500;
+    if (quiet > 4000 && now - lastKick > 6000) {
+      lastKick = now;
+      eyes.sense.restarts++;
+      try {
+        session.pauseDepthSensing?.();
+        session.resumeDepthSensing?.();
       } catch {}
     }
-    // Once depth works, one ray for the floor is enough
-    if (eyes.depth && rays.length > 1) for (const r of rays.splice(1)) r.cancel?.();
     const pose = frame.getViewerPose(space);
     // Without a position, the picture can't line up with the room
     eyes.lost = !pose || pose.emulatedPosition;
@@ -156,8 +180,9 @@ export async function startAR(overlay, onEnd) {
           mat.elements[5] > 0.8 && q.transform.position.y < pose.transform.position.y - 0.3
             ? { result: got, matrix: mat }
             : null;
-      if (!sensing || !eyes.floorSet || eyes.depth) return;
-      // No depth sensor: each ray paints a small patch
+      if (!sensing || !eyes.floorSet || now - lastGood < 1000) return;
+      // No depth sensor, or nothing from it: each ray paints a small patch
+      eyes.sense.byRay++;
       p.setFromMatrixPosition(mat).applyMatrix4(toRoom);
       for (let a = -1.5; a <= 1.5; a++)
         for (let b = -1.5; b <= 1.5; b++) map.add(p.x + a * 0.06, p.y, p.z + b * 0.06, null, 0.01);
@@ -173,8 +198,11 @@ export async function startAR(overlay, onEnd) {
     try {
       depth = frame.getDepthInformation?.(view);
     } catch {}
+    eyes.sense.asked++;
     if (!depth) return;
     eyes.depth = true;
+    eyes.sense.came++;
+    let seen = 0;
     if (view.camera && ticks % 12 === 0) pixels = shot(view.camera) || pixels;
     const fresh = pixels && ticks % 12 === 0,
       inv = new THREE.Matrix4().fromArray(view.projectionMatrix).invert(),
@@ -187,6 +215,7 @@ export async function startAR(overlay, onEnd) {
           v = (j + Math.random()) / H,
           d = depth.getDepthInMeters(u, v);
         if (!(d > 0.3 && d < 3.8)) continue;
+        seen++;
         // depth is measured straight ahead, so stretch the ray until it reaches that distance
         p.set(u * 2 - 1, 1 - v * 2, 0.5).applyMatrix4(inv);
         p.multiplyScalar(d / -p.z)
@@ -202,6 +231,10 @@ export async function startAR(overlay, onEnd) {
         }
         map.add(p.x, p.y, p.z, rgb, d * 0.012);
       }
+    if (seen > 60) {
+      lastGood = now;
+      eyes.sense.good++;
+    }
     // Set on a step, a rug or a table by mistake? If there is much more floor lower down, use that and start again.
     if (ticks % 40 === 0) {
       const about = (n) => (levels.get(n - 1) || 0) + (levels.get(n) || 0) + (levels.get(n + 1) || 0);

@@ -14,7 +14,7 @@ export async function party(page) {
   await tap(page, 'Party');
 }
 export async function room(page, name) {
-  if (await page.locator('#roomPanel').isHidden()) await tap(page, 'Practice rooms');
+  if (await page.locator('#roomPanel').isHidden()) await tap(page, 'Play anywhere');
   await page.locator('#rooms').getByRole('button', { name }).click();
 }
 export async function settings(page, name) {

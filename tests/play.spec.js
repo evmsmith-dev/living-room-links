@@ -668,6 +668,7 @@ test('trick shots can be turned off, and stay off', async ({ page }) => {
   await expect(page.locator('#rows')).not.toContainText('★');
   await expect(page.locator('#bestNote')).not.toContainText('Trick');
   await page.locator('#home').click();
+  await expect(page.locator('#roomPanel')).toBeVisible();
   await shut(page);
   await settings(page, 'Trick shots');
   await expect(page.locator('#tricks')).toHaveText('Trick shots On');
@@ -723,4 +724,202 @@ test('panels open and close every way, and the menu pauses the ball', async ({ p
   expect(await at()).toEqual(held);
   await page.getByRole('button', { name: 'Keep playing' }).click();
   await expect.poll(async () => (await at())[0] !== held[0], { timeout: 15_000 }).toBe(true);
+});
+
+// Every hole of the round so far, finished in two putts
+const twoPutts = (page) =>
+  page.evaluate(() => {
+    window.lab.S.strokes = 2;
+    document.getElementById('skip').onclick();
+  });
+
+test('a House Tour goes from room to room, and carries on in the right one', async ({ page }) => {
+  test.setTimeout(200_000);
+  await page.goto('/');
+  await setup(page, '4 holes');
+  await page.locator('#roomsOpen').click();
+  await expect(page.locator('#tour')).toContainText('4 holes in 2 rooms');
+  await page.locator('#tour').click();
+  await expect(page.locator('#curtain')).toBeVisible();
+  await expect(page.locator('#curtain')).toContainText('Holes 1 to 2 of 4');
+  await page.waitForTimeout(450);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/curtain.png` });
+  await expect(page.locator('#play')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('#curtain')).toBeHidden();
+  const room = () => page.evaluate(() => window.lab.S.room.name);
+  const first = await room();
+  await expect(page.locator('#dots li')).toHaveCount(4);
+  await twoPutts(page);
+  await expect(page.locator('#next')).toHaveText('Next hole');
+  await page.locator('#next').click();
+  await expect(page.locator('#holeNo')).toHaveText('2');
+  // a hole can be swapped, and it stays in this room
+  await menu(page, 'Swap this hole');
+  await expect(page.locator('#play')).toBeVisible({ timeout: 40_000 });
+  expect(await room()).toBe(first);
+  await twoPutts(page);
+  await expect(page.locator('#next')).toContainText('On to the');
+  await page.locator('#next').click();
+  await expect(page.locator('#holeNo')).toHaveText('3', { timeout: 30_000 });
+  const second = await room();
+  expect(second).not.toBe(first);
+  await twoPutts(page);
+  await expect(page.locator('#next')).toBeVisible();
+  await page.reload();
+  await expect(page.locator('#roundBox')).toContainText('You played 3 of 4 holes in the House Tour');
+  await page.locator('#roundGo').click();
+  await expect(page.locator('#holeNo')).toHaveText('4', { timeout: 30_000 });
+  expect(await room()).toBe(second);
+  await twoPutts(page);
+  await page.locator('#next').click();
+  await expect(page.locator('#rows tr')).toHaveCount(5);
+  // again starts back in the first room
+  await page.locator('#again').click();
+  await expect(page.locator('#holeNo')).toHaveText('1', { timeout: 30_000 });
+  await expect.poll(room).toBe(first);
+});
+
+test('the daily course is the same every time, and the first round counts', async ({ page }) => {
+  test.setTimeout(200_000);
+  await page.goto('/');
+  await setup(page, '9 holes', 'Tricky');
+  const play = async () => {
+    await page.locator('#roomsOpen').click();
+    await page.locator('#daily').click();
+    await expect(page.locator('#play')).toBeVisible({ timeout: 30_000 });
+    return page.evaluate(() => JSON.stringify(window.lab.S.holes.map((h) => [h.name, h.tee, h.cup, h.par])));
+  };
+  const course = await play();
+  expect(JSON.parse(course)).toHaveLength(6);
+  await page.locator('#menuOpen').click();
+  await expect(page.locator('#quit')).toBeVisible();
+  await expect(page.locator('#swap')).toBeHidden();
+  await expect(page.locator('#change')).toBeHidden();
+  await shut(page);
+  const round = async (putts) => {
+    for (let i = 0; i < 6; i++) {
+      await expect(page.locator('#holeNo')).toHaveText(`${i + 1}`);
+      await page.evaluate((n) => {
+        window.lab.S.strokes = n;
+        document.getElementById('skip').onclick();
+      }, putts);
+      await page.locator('#next').click();
+    }
+  };
+  await round(5);
+  await expect(page.locator('#bestNote')).toContainText('That’s today’s score');
+  const said = (await page.locator('#bestNote').textContent()).match(/\d+ over par/)[0];
+  await page.locator('#home').click();
+  await expect(page.locator('#roomPanel')).toBeVisible();
+  await expect(page.locator('#daily')).toContainText(`You: ${said}`);
+  // what was chosen before is back
+  await expect(page.locator('#anySetup')).toContainText('9 holes, Tricky');
+  await shut(page);
+  expect(await play()).toBe(course);
+  await round(1);
+  await expect(page.locator('#bestNote')).toContainText(`stays ${said}`);
+});
+
+test('eighteen holes in a room, but nine at most in AR', async ({ page }) => {
+  test.setTimeout(200_000);
+  await page.goto('/');
+  await setup(page, '18 holes');
+  await room(page, 'Library');
+  await expect(page.locator('#play')).toBeVisible({ timeout: 40_000 });
+  expect(await page.evaluate(() => window.lab.S.holes.length)).toBe(18);
+  for (let i = 0; i < 18; i++) {
+    await expect(page.locator('#holeNo')).toHaveText(`${i + 1}`);
+    await twoPutts(page);
+    await page.locator('#next').click();
+  }
+  await expect(page.locator('#rows')).toContainText('Sum');
+  await page.locator('#home').click();
+  await expect(page.locator('#roomPanel')).toBeVisible();
+  await shut(page);
+  const iwer = join(dirname(createRequire(import.meta.url).resolve('iwer/package.json')), 'build/iwer.min.js');
+  await page.addInitScript({ content: readFileSync(iwer, 'utf8') });
+  await page.reload();
+  await expect(page.locator('#setupLine')).toContainText('18 holes');
+  await page.evaluate(pretendPhone);
+  await page.evaluate(() => (document.getElementById('ar').hidden = false));
+  await page.getByRole('button', { name: 'Play in my room' }).click();
+  await expect(page.locator('#scan')).toBeVisible();
+  expect(await page.evaluate(() => window.lab.S.count)).toBe(9);
+});
+
+test('every screen slides or fades, both coming and going', async ({ page }) => {
+  await page.goto('/');
+  // what is animating on each screen as it appears, and as it leaves
+  const moves = (id, on) =>
+    page.evaluate(
+      ([id, on]) => {
+        const el = document.getElementById(id);
+        for (const a of document.getAnimations()) a.cancel();
+        el.hidden = on;
+        el.getBoundingClientRect(); // let the page notice, so it really arrives
+        window.lab.show(id, on);
+        const names = document
+          .getAnimations()
+          .filter((a) => el.contains(a.effect.target))
+          .map((a) => a.animationName);
+        window.lab.show(id, false);
+        return names;
+      },
+      [id, on],
+    );
+  for (const id of ['start', 'scan', 'play', 'done', 'card', 'party', 'pass', 'ask', 'what', 'report']) {
+    expect((await moves(id, true)).length, `${id} arriving`).toBeGreaterThan(0);
+    await page.waitForTimeout(300);
+    await page.evaluate((id) => window.lab.show(id, true), id);
+    const out = await page.evaluate((id) => {
+      window.lab.show(id, false);
+      const el = document.getElementById(id);
+      return [
+        el.hidden,
+        document
+          .getAnimations()
+          .filter((a) => el.contains(a.effect.target))
+          .map((a) => a.animationName)
+          .filter((n) => ['down', 'out', 'lift'].includes(n)).length,
+      ];
+    }, id);
+    expect(out[0], `${id} waits before it goes`).toBe(false);
+    expect(out[1], `${id} leaving`).toBeGreaterThan(0);
+    await expect(page.locator(`#${id}`)).toBeHidden();
+  }
+});
+
+test('when the depth sensor goes quiet, scanning carries on, says so, and recovers', async ({ page }) => {
+  test.setTimeout(200_000);
+  const iwer = join(dirname(createRequire(import.meta.url).resolve('iwer/package.json')), 'build/iwer.min.js');
+  await page.addInitScript({ content: readFileSync(iwer, 'utf8') });
+  await page.goto('/');
+  await page.evaluate(pretendPhone);
+  await page.evaluate(() => (document.getElementById('ar').hidden = false));
+  await page.getByRole('button', { name: 'Play in my room' }).click();
+  await page.evaluate(() => window.phone.stand(-1.6, 1.2, -1.2, 0.4));
+  await page.waitForTimeout(1000);
+  // the sensor stays on while the floor is being found, so it's ready to go
+  expect(await page.evaluate(() => !!window.phone.paused)).toBe(false);
+  await page.evaluate(() => (window.phone.blind = true));
+  await page.getByRole('button', { name: 'This is the floor' }).click();
+  await expect(page.locator('#scanTip')).toContainText('isn’t measuring yet', { timeout: 20_000 });
+  const area = () => page.evaluate(() => window.lab.map.clearArea());
+  for (const at of [
+    [-1.2, 0.4],
+    [-0.9, 0.7],
+    [-1.4, 0.1],
+    [-0.7, 0.3],
+  ]) {
+    await page.evaluate((a) => window.phone.stand(-1.6, 1.2, ...a), at);
+    await page.waitForTimeout(1200);
+  }
+  const byRay = await area();
+  expect(byRay).toBeGreaterThan(0.1);
+  // and it tries to wake the sensor
+  await expect.poll(() => page.evaluate(() => window.phone.woken || 0), { timeout: 20_000 }).toBeGreaterThan(0);
+  await page.evaluate(() => (window.phone.blind = false));
+  await expect(page.locator('#scanTip')).not.toContainText('isn’t measuring', { timeout: 20_000 });
+  await expect.poll(area, { timeout: 30_000 }).toBeGreaterThan(byRay + 0.5);
+  expect(await page.evaluate(() => window.lab.S.eyes.sense.good)).toBeGreaterThan(0);
 });

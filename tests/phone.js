@@ -62,6 +62,12 @@ export async function pretendPhone() {
   };
   const F = window.XRFrame.prototype,
     X = window.XRSession.prototype;
+  X.pauseDepthSensing = () => (phone.paused = true);
+  X.resumeDepthSensing = () => {
+    phone.paused = false;
+    phone.waking = 20;
+    phone.woken = (phone.woken || 0) + 1;
+  };
   window.XRRay = function (o, d) {
     return { o, d };
   };
@@ -81,6 +87,8 @@ export async function pretendPhone() {
   F.getDepthInformation = (view) => {
     const look = parts(view);
     phone.depthReads = (phone.depthReads || 0) + 1;
+    // the sensor needs a moment after it's switched back on, and sometimes gives nothing at all
+    if (phone.blind || phone.paused || phone.waking-- > 0) return null;
     return {
       getDepthInMeters(u, v) {
         const { hit, ahead } = look(u, v);

@@ -14,6 +14,7 @@ globalThis.localStorage = {
   removeItem: (k) => kept.delete(k),
 };
 const { keepRound, dropRound, lastRound, bestFor, tryBest } = await import('../js/round.js');
+const { today, courseFor, dailyScore, keepDaily } = await import('../js/daily.js');
 const scores = [{ name: 'The Dogleg', par: 3, strokes: 2 }];
 
 test('an unfinished round is remembered for a day', () => {
@@ -75,4 +76,18 @@ test('the aim line shows where the ball really goes, and changes nothing', () =>
           assert.ok(Math.min(...real.map((q) => Math.hypot(q[0] - x, q[1] - z))) < 0.001, `${h.name} ${a}`);
       }
   }
+});
+
+test('there is a new daily course every day, and the first score of the day stays', () => {
+  assert.equal(today(new Date(2026, 0, 5, 23, 59)), '2026-01-05');
+  const days = Array.from({ length: 30 }, (_, i) => `2026-12-${String(i + 1).padStart(2, '0')}`),
+    all = days.map((d) => courseFor(d, ROOMS.length));
+  assert.equal(new Set(all.map((c) => c.seed)).size, 30);
+  for (let i = 0; i + ROOMS.length <= 30; i++)
+    assert.equal(new Set(all.slice(i, i + ROOMS.length).map((c) => c.room)).size, ROOMS.length, 'every room in turn');
+  assert.deepEqual(courseFor('2026-12-29', 8), courseFor('2026-12-29', 8));
+  assert.equal(dailyScore('2026-12-29'), null);
+  assert.equal(keepDaily('2026-12-29', 3), 3);
+  assert.equal(keepDaily('2026-12-29', -2), 3);
+  assert.equal(dailyScore('2026-12-30'), null);
 });

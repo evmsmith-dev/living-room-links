@@ -1,6 +1,6 @@
-# Living Room Links
+# Room Links
 
-Augmented reality mini golf that turns any room into a course. It maps your floor and furniture, then designs 4, 6 or 9 holes to fit. Every hole has a different feature.
+Augmented reality mini golf that turns any room into a course. It maps your floor and furniture, then designs 4 to 9 holes to fit, or up to 18 in the rooms that come with it. Every hole has a different feature.
 
 ## How the room shapes the course
 
@@ -53,7 +53,9 @@ Rolling, drops and steps follow real gravity and friction. Hitting a rail costs 
 - **Favorites:** tap a yellow or orange thing and choose **Use this one**, and it gets a hole if there's room. The label says so either way. You can pick up to three. Without favorites, every course still uses at least one climb or drop when one fits.
 - **Colors:** the dots show what each part of the room could become: green for clear floor, yellow for a ramp or hill, orange for a climb or drop, purple for something to go around, pink for stairs and light blue for a rug. White hasn't been worked out yet.
 - **Scanning guide:** arrows on the floor point to parts you haven't scanned, and a bar says how many good holes fit so far. The menu explains the colors.
-- **Practice rooms:** any device. Drag the furniture and the course changes around it.
+- **Play anywhere:** eight rooms, on any device, even without internet once the app is installed. Rounds go up to 18 holes. Drag the furniture and the course changes around it.
+- **House Tour:** one round that moves from room to room, with two or three holes in each.
+- **Daily course:** six holes, the same for everyone with the same version of the game, and new each day. The first round of the day counts.
 
 Tap **Change** on the start screen to choose **Easy**, **Normal** or **Tricky**. Easy has wider lanes, bigger cups and less in the way. Tricky has narrower lanes, more hidden cups and extra walls. On Easy, a dotted line shows where the ball will roll and bounce for the first second or so. It turns yellow when the putt would go in.
 
@@ -69,7 +71,7 @@ Clear the floor, play with a grown-up nearby, and look up when you walk.
 
 ## Party
 
-Two to six people take turns on one phone, in your room or a practice room. Tap **Change** on the start screen, choose **Party**, type everyone's names and tap a ball to change its color.
+Two to six people take turns on one phone, in your own room or any other. Tap **Change** on the start screen, choose **Party**, type everyone's names and tap a ball to change its color.
 
 - Pass the phone after each hole or after each putt.
 - Fewest putts wins. Whoever did best on the last hole tees off first, and a tie shares the place.
@@ -117,7 +119,8 @@ Every change to `main` runs the tests. The site updates only if they pass. In th
 - `js/report.js`: packs and opens problem reports
 - `js/physics.js`: how the ball rolls, bounces and drops
 - `js/ar.js`: depth, light, colour and floor tracking
-- `js/rooms.js`: the practice rooms
+- `js/rooms.js`: the Play anywhere rooms
+- `js/daily.js`: picks the daily course, and remembers the day's score
 - `js/world.js`: everything drawn in 3D
 - `js/guide.js`: finds unscanned floor and counts the holes that fit
 - `js/swap.js`: finds a different hole for the same room

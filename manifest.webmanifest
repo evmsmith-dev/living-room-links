@@ -1,5 +1,5 @@
 {
-  "name": "Living Room Links",
+  "name": "Room Links",
   "short_name": "Room Links",
   "description": "Mini golf that builds itself around your furniture.",
   "id": "./",
@@ -17,6 +17,6 @@
     { "src": "shots/start.jpg", "sizes": "780x1560", "type": "image/jpeg", "form_factor": "narrow", "label": "Pick 4, 6 or 9 holes" },
     { "src": "shots/hole.jpg", "sizes": "780x1560", "type": "image/jpeg", "form_factor": "narrow", "label": "Holes shaped by the furniture" },
     { "src": "shots/night.jpg", "sizes": "780x1560", "type": "image/jpeg", "form_factor": "narrow", "label": "Turn the lights off and it glows" },
-    { "src": "shots/wide.jpg", "sizes": "1280x720", "type": "image/jpeg", "form_factor": "wide", "label": "Practice rooms on any screen" }
+    { "src": "shots/wide.jpg", "sizes": "1280x720", "type": "image/jpeg", "form_factor": "wide", "label": "Play anywhere on any screen" }
   ]
 }

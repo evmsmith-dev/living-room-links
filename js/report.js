@@ -27,7 +27,7 @@ export async function pack(map, about) {
   });
   const room = toText(await pipe(new Uint8Array(all.buffer), new CompressionStream('deflate')));
   return JSON.stringify({
-    game: 'Living Room Links',
+    game: 'Room Links',
     format: 1,
     ...about,
     marks: map.marks,
