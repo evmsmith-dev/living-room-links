@@ -833,7 +833,7 @@ export function designCourse(map, seed = 1, want = 6, level = 1, say = () => {})
     order.splice(1, 0, k);
     // one of the two is enough for a short round, unless there's nothing else to fill it
     const other = order.indexOf(k === 'climb' ? 'drop' : 'climb');
-    if (want <= 4 && other >= 0 && rand() < 0.6) order.push(...order.splice(other, 1));
+    if (want <= 4 && other >= 0) order.push(...order.splice(other, 1));
   }
   // a second jump, if there's still space and something left to jump over
   order.push('jump');
