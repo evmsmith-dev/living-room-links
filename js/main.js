@@ -57,13 +57,16 @@ const leaving = new Map();
 function show(id, on) {
   const el = $(id);
   clearTimeout(leaving.get(id));
+  leaving.delete(id);
   if (on) {
     el.classList.remove('leaving');
     el.inert = el.hidden = false;
+    watchBack();
     return;
   }
   if (el.hidden) return;
   const gone = () => {
+    leaving.delete(id);
     el.classList.remove('leaving');
     el.inert = false;
     el.hidden = true;
@@ -141,6 +144,7 @@ function openPanel(id) {
     el.inert = el.hidden = false;
   }
   $(id).querySelector('h2').focus({ preventScroll: true });
+  watchBack();
 }
 function shutPanel(now) {
   if (!panel) return;
@@ -188,15 +192,24 @@ function goBack() {
 const paused = () => !!panel || shown('ask');
 let watcher = null,
   entry = false, // for browsers without CloseWatcher: whether there's an extra page in the history to go back from
-  skip = false;
+  skip = false, // the extra page is being taken away, which isn't someone pressing Back
+  answering = false;
+function pressedBack() {
+  answering = true;
+  goBack();
+  answering = false;
+  setTimeout(watchBack);
+}
+// Runs as soon as anything opens, so a quick Back is never missed, and on every frame for the rest
 function watchBack() {
+  if (answering || skip) return;
   const need = somethingToClose();
   if ('CloseWatcher' in window) {
     if (need && !watcher) {
       watcher = new CloseWatcher();
       watcher.onclose = () => {
         watcher = null;
-        goBack();
+        pressedBack();
       };
     } else if (!need && watcher) {
       watcher.destroy();
@@ -214,10 +227,12 @@ function watchBack() {
   }
 }
 addEventListener('popstate', () => {
-  if (skip) skip = false;
-  else if (entry) {
+  if (skip) {
+    skip = false;
+    watchBack();
+  } else if (entry) {
     entry = false;
-    goBack();
+    pressedBack();
   }
 });
 if (!('CloseWatcher' in window)) addEventListener('keydown', (e) => e.key === 'Escape' && goBack());

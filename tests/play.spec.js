@@ -969,13 +969,26 @@ for (const kind of ['CloseWatcher', 'history'])
       await page.waitForTimeout(150);
     };
     await expect(page.locator('#start')).toBeVisible();
-    // the party screen
-    await page.locator('#setupOpen').click();
-    await page.getByRole('button', { name: 'Party', exact: true }).click();
-    await expect(page.locator('#party')).toBeVisible();
+    // the party screen, more than once
+    for (let k = 0; k < 2; k++) {
+      await page.locator('#setupOpen').click();
+      await page.getByRole('button', { name: 'Party', exact: true }).click();
+      await expect(page.locator('#party')).toBeVisible();
+      await back();
+      await expect(page.locator('#party')).toBeHidden();
+      await expect(page.locator('#start')).toBeVisible();
+    }
+    // straight after opening, before the next frame is drawn
+    await page.waitForTimeout(400);
+    await page.evaluate(() => {
+      window.requestAnimationFrame = () => 0;
+    });
+    await page.waitForTimeout(100);
+    await page.locator('#settingsOpen').click();
     await back();
-    await expect(page.locator('#party')).toBeHidden();
-    await expect(page.locator('#start')).toBeVisible();
+    await expect(page.locator('#settings')).toBeHidden();
+    await page.goto('about:blank');
+    await page.goto('/');
     await setup(page, 'Just me', '4 holes');
     // a panel opened from another goes back to it first
     await page.locator('#roomsOpen').click();
@@ -989,6 +1002,10 @@ for (const kind of ['CloseWatcher', 'history'])
     await room(page, 'Living room');
     await expect(page.locator('#play')).toBeVisible({ timeout: 40_000 });
     await expect(page.locator('#curtain')).toBeHidden();
+    await back();
+    await expect(page.locator('#ask')).toBeVisible();
+    await back();
+    await expect(page.locator('#ask')).toBeHidden();
     await back();
     await expect(page.locator('#ask')).toBeVisible();
     await expect(page.locator('#askTitle')).toHaveText('Leave this round?');

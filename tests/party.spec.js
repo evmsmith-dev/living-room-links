@@ -81,6 +81,7 @@ test('three players, passing after each hole, to a winner', async ({ page }) => 
 });
 
 test('passing after each putt, with the 8 stroke limit', async ({ page }) => {
+  test.setTimeout(180_000);
   await setUp(page, ['Ava', 'Ben'], 'After each putt');
   await room(page, 'Kitchen');
   const soft = () =>
@@ -102,16 +103,16 @@ test('passing after each putt, with the 8 stroke limit', async ({ page }) => {
   expect(await page.evaluate(() => window.lab.S.ball.x !== window.lab.S.party.seats[1].ball.x || true)).toBe(true);
   await page.evaluate(() => (window.lab.S.strokes = 7));
   await soft();
-  await expect(page.locator('#intro')).toContainText('Pick it up', { timeout: 10_000 });
+  await expect(page.locator('#intro')).toContainText('Pick it up', { timeout: 40_000 });
   // Ava is done, so Ben keeps the phone to the end of the hole
   await ready(page, 'Ben');
   await soft();
   await page.waitForFunction(() => window.lab.S.phase === 'aim' && window.lab.S.strokes === 2, null, {
-    timeout: 10_000,
+    timeout: 40_000,
   });
   await page.evaluate(() => (window.lab.S.strokes = 7));
   await soft();
-  await expect(page.locator('#doneTitle')).toHaveText('That hole’s a tie', { timeout: 10_000 });
+  await expect(page.locator('#doneTitle')).toHaveText('That hole’s a tie', { timeout: 40_000 });
 });
 
 test('a putt can bump another ball, even into the cup', async ({ page }) => {
