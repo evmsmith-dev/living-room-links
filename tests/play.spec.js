@@ -954,3 +954,71 @@ test('starting a tour the moment the game opens gives the right number of holes'
     expect(await page.evaluate(() => window.lab.S.tour.legs)).toEqual([2, 2]);
   }
 });
+
+for (const kind of ['CloseWatcher', 'history'])
+  test(`the Back button closes what is open, and never the app: ${kind}`, async ({ page }) => {
+    test.setTimeout(200_000);
+    if (kind === 'history') await page.addInitScript(() => delete window.CloseWatcher);
+    await page.goto('about:blank');
+    await page.goto('/');
+    // Escape asks for the same thing as Android's Back button. Without CloseWatcher, it's the page history.
+    const back = async () => {
+      await page.waitForTimeout(150);
+      if (kind === 'history') await page.evaluate(() => history.back());
+      else await page.keyboard.press('Escape');
+      await page.waitForTimeout(150);
+    };
+    await expect(page.locator('#start')).toBeVisible();
+    // the party screen
+    await page.locator('#setupOpen').click();
+    await page.getByRole('button', { name: 'Party', exact: true }).click();
+    await expect(page.locator('#party')).toBeVisible();
+    await back();
+    await expect(page.locator('#party')).toBeHidden();
+    await expect(page.locator('#start')).toBeVisible();
+    await setup(page, 'Just me', '4 holes');
+    // a panel opened from another goes back to it first
+    await page.locator('#roomsOpen').click();
+    await page.locator('#anySetup').click();
+    await expect(page.locator('#setup')).toBeVisible();
+    await back();
+    await expect(page.locator('#roomPanel')).toBeVisible();
+    await back();
+    await expect(page.locator('#roomPanel')).toBeHidden();
+    // in a round it asks, and Back again means no
+    await room(page, 'Living room');
+    await expect(page.locator('#play')).toBeVisible({ timeout: 40_000 });
+    await expect(page.locator('#curtain')).toBeHidden();
+    await back();
+    await expect(page.locator('#ask')).toBeVisible();
+    await expect(page.locator('#askTitle')).toHaveText('Leave this round?');
+    if (process.env.SHOTS) await page.waitForTimeout(400);
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/ask-leave.png` });
+    await back();
+    await expect(page.locator('#ask')).toBeHidden();
+    await expect(page.locator('#play')).toBeVisible();
+    // from the menu, and from moving furniture
+    await page.locator('#menuOpen').click();
+    await back();
+    await expect(page.locator('#menu')).toBeHidden();
+    await expect(page.locator('#ask')).toBeHidden();
+    await menu(page, 'Move furniture');
+    await expect(page.locator('#playThis')).toBeVisible();
+    await back();
+    await expect(page.locator('#playThis')).toBeHidden();
+    await expect(page.locator('#play')).toBeVisible();
+    await back();
+    await page.getByRole('button', { name: 'Leave the round' }).click();
+    await expect(page.locator('#start')).toBeVisible({ timeout: 20_000 });
+    // the scorecard goes home without asking
+    await room(page, 'Living room');
+    await expect(page.locator('#play')).toBeVisible({ timeout: 40_000 });
+    await finishRound(page);
+    await back();
+    await expect(page.locator('#card')).toBeHidden({ timeout: 20_000 });
+    await expect(page.locator('#start')).toBeVisible({ timeout: 20_000 });
+    await page.waitForTimeout(600);
+    // with nothing open, Back is free to leave
+    expect(await page.evaluate(() => history.state)).toBe(null);
+    expect(page.url()).toContain('localhost');
+  });

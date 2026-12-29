@@ -131,7 +131,6 @@ function icon(id, name, label, state) {
 }
 // ---- Panels that slide up over the screen ----
 let panel = null,
-  watcher = null,
   cameFrom = null; // the panel that opened Your round
 function openPanel(id) {
   shutPanel();
@@ -142,18 +141,11 @@ function openPanel(id) {
     el.inert = el.hidden = false;
   }
   $(id).querySelector('h2').focus({ preventScroll: true });
-  // the phone's Back button closes it, instead of leaving the game
-  if ('CloseWatcher' in window) {
-    watcher = new CloseWatcher();
-    watcher.onclose = () => shutPanel();
-  }
 }
 function shutPanel(now) {
   if (!panel) return;
   const el = $(panel);
   panel = null;
-  watcher?.destroy();
-  watcher = null;
   const gone = () => {
     if (!el.classList.contains('going')) return; // opened again meanwhile
     el.classList.remove('going');
@@ -170,7 +162,65 @@ function shutPanel(now) {
 }
 $('dim').onclick = () => shutPanel();
 for (const b of document.querySelectorAll('.panel .shut')) b.onclick = () => shutPanel();
-addEventListener('keydown', (e) => e.key === 'Escape' && shutPanel());
+
+// ---- The phone's Back button ----
+// It closes whatever is on top. Only on the bare start screen does it leave the app, as on any other app.
+const shown = (id) => !$(id).hidden && !leaving.has(id);
+// In AR, Back belongs to Chrome, except while something is open on top
+const somethingToClose = () =>
+  !!panel || ['what', 'report', 'ask'].some(shown) || (!S.eyes && (S.phase !== 'menu' || shown('party')));
+function goBack() {
+  if (panel) {
+    if (panel === 'setup' && cameFrom) openPlaces();
+    else shutPanel();
+  } else if (shown('what')) show('what', false);
+  else if (shown('report')) show('report', false);
+  else if (shown('ask')) show('ask', false);
+  else if (shown('party')) $('partyBack').onclick();
+  else if (S.eyes) return;
+  else if (S.phase === 'replay') endReplay();
+  else if (S.phase === 'move') $('playThis').onclick();
+  else if (S.phase === 'card') leave();
+  else if (['aim', 'roll', 'pass', 'wait', 'done'].includes(S.phase)) askToLeave();
+  // otherwise a room is being built, so there's nothing to go back from yet
+}
+// Nothing rolls while a panel or a question is up
+const paused = () => !!panel || shown('ask');
+let watcher = null,
+  entry = false, // for browsers without CloseWatcher: whether there's an extra page in the history to go back from
+  skip = false;
+function watchBack() {
+  const need = somethingToClose();
+  if ('CloseWatcher' in window) {
+    if (need && !watcher) {
+      watcher = new CloseWatcher();
+      watcher.onclose = () => {
+        watcher = null;
+        goBack();
+      };
+    } else if (!need && watcher) {
+      watcher.destroy();
+      watcher = null;
+    }
+    return;
+  }
+  if (need && !entry) {
+    entry = true;
+    history.pushState('open', '');
+  } else if (!need && entry) {
+    entry = false;
+    skip = true;
+    history.back();
+  }
+}
+addEventListener('popstate', () => {
+  if (skip) skip = false;
+  else if (entry) {
+    entry = false;
+    goBack();
+  }
+});
+if (!('CloseWatcher' in window)) addEventListener('keydown', (e) => e.key === 'Escape' && goBack());
 for (const [button, id] of [
   ['setupOpen', 'setup'],
   ['settingsOpen', 'settings'],
@@ -1703,7 +1753,7 @@ function hit() {
   tip('');
 }
 addEventListener('keydown', (e) => {
-  if (S.phase !== 'aim' || panel || e.target.closest?.('button')) return;
+  if (S.phase !== 'aim' || paused() || e.target.closest?.('button')) return;
   const k = S.keys;
   const d = { ArrowLeft: [0.06, 0], ArrowRight: [-0.06, 0], ArrowUp: [0, 0.05], ArrowDown: [0, -0.05] }[e.key];
   if (d) {
@@ -1865,11 +1915,23 @@ async function leave() {
   lift();
 }
 // Ending a party affects everyone, so check first
-$('quit').onclick = () => {
-  shutPanel();
-  if (!S.party) return leave();
+function askToLeave() {
+  const party = !!S.party,
+    later = S.scores.length > 0 && S.scores.length < S.holes.length;
+  $('askTitle').textContent = party ? 'End the party?' : 'Leave this round?';
+  $('askText').textContent = party
+    ? 'It ends for everyone, without a winner.'
+    : later
+      ? 'It will be on the start screen, ready to carry on.'
+      : 'It’s only just begun, so it won’t be saved.';
+  $('askEnd').textContent = party ? 'End the party' : 'Leave the round';
   show('ask', true);
   $('askStay').focus({ preventScroll: true });
+}
+$('quit').onclick = () => {
+  shutPanel();
+  if (S.party) askToLeave();
+  else leave();
 };
 $('passEnd').onclick = $('quit').onclick;
 $('askStay').onclick = () => show('ask', false);
@@ -2102,6 +2164,7 @@ function findBall(show) {
 }
 const frameOf = (b, t) => ({ t, x: b.x, y: b.y, z: b.z, in: b.in, over: b.over, tube: b.tube });
 export function tick(ms, frame) {
+  watchBack();
   const t = ms / 1000,
     dt = Math.min(0.06, t - before || 0),
     lively = ['aim', 'roll', 'move', 'replay'].includes(S.phase);
@@ -2127,7 +2190,7 @@ export function tick(ms, frame) {
   const b = S.ball,
     h = S.holes[S.at];
   if (S.phase === 'aim' || S.phase === 'roll') {
-    if (S.phase === 'aim' && !panel) {
+    if (S.phase === 'aim' && !paused()) {
       wake(h, b, t);
       if (b.moving) {
         S.phase = 'roll';
@@ -2137,8 +2200,7 @@ export function tick(ms, frame) {
     }
     const near = others(),
       balls = [b, ...near.map((q) => q.ball)];
-    if (panel)
-      sound.rolling(0, 0); // paused
+    if (paused()) sound.rolling(0, 0);
     else if (balls.some((q) => q.moving)) {
       const wasAir = b.air;
       // Slow down for the last few inches, when it might just drop
