@@ -2,16 +2,28 @@
 import { expect } from '@playwright/test';
 const tap = (page, name) => page.getByRole('button', { name, exact: true }).click();
 const gone = (page) => expect(page.locator('.panel:visible')).toHaveCount(0);
-// Holes and difficulty, from the line on the start screen
+// The choices for a round, under Play anywhere
+export async function choices(page) {
+  if (await page.locator('#roomPanel').isHidden()) await tap(page, 'Play anywhere');
+  await page.locator('#anySetup').click();
+}
 export async function setup(page, ...names) {
-  await page.locator('#setupOpen').click();
+  await choices(page);
   for (const n of names) await tap(page, n);
   await tap(page, 'Done');
-  await gone(page);
+  await expect(page.locator('#roomPanel')).toBeVisible();
+  await shut(page);
 }
 export async function party(page) {
-  await page.locator('#setupOpen').click();
+  await choices(page);
   await tap(page, 'Party');
+}
+// Starts AR in a pretend room, choosing these first
+export async function scan(page, ...names) {
+  await page.evaluate(() => (document.getElementById('ar').hidden = false));
+  await page.locator('#ar').click();
+  for (const n of names) await tap(page, n);
+  await tap(page, 'Start scanning');
 }
 export async function room(page, name) {
   if (await page.locator('#roomPanel').isHidden()) await tap(page, 'Play anywhere');

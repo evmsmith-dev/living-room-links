@@ -1,6 +1,6 @@
 // Opens the real game and plays it: a whole practice round, then AR on a pretend phone.
 import { test, expect } from '@playwright/test';
-import { setup, room, settings, menu, scanMenu, shut } from './ui.js';
+import { setup, scan, room, settings, menu, scanMenu, shut } from './ui.js';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, dirname } from 'node:path';
@@ -118,8 +118,7 @@ test('AR: scan a room, play in it, turn the lights off, move a table', async ({ 
   await page.addInitScript({ content: readFileSync(iwer, 'utf8') });
   await page.goto('/');
   await page.evaluate(pretendPhone);
-  await page.evaluate(() => (document.getElementById('ar').hidden = false));
-  await page.getByRole('button', { name: 'Play in my room' }).click();
+  await scan(page);
   await expect(page.locator('#scan')).toBeVisible();
   await page.evaluate(() => window.phone.stand(-1.6, 1.2, -1.2, 0.4));
   await page.getByRole('button', { name: 'This is the floor' }).click();
@@ -408,11 +407,17 @@ test('AR: scan a room, play in it, turn the lights off, move a table', async ({ 
   const done = await page.evaluate(() => window.lab.S.scores.length);
   await page.evaluate(() => window.lab.S.eyes.session.end());
   await expect(page.locator('#start')).toBeVisible();
-  await expect(page.locator('#arNote')).toContainText(`carry on from hole ${done + 1}`);
+  await expect(page.locator('#arNote')).toContainText('AR stops when');
+  await expect(page.locator('#roundBox')).toContainText(`You played ${done} of 6 holes in your room`);
+  // a look at the choices in between doesn't change the round that's waiting
   await page.evaluate(() => (document.getElementById('ar').hidden = false));
-  await page.getByRole('button', { name: 'Play in my room' }).click();
+  await page.locator('#ar').click();
+  await page.getByRole('button', { name: '4 holes', exact: true }).click();
+  await page.locator('#setupBack').click();
+  await page.getByRole('button', { name: 'Carry on' }).click();
   await expect(page.locator('#scan')).toBeVisible();
   expect(await page.evaluate(() => window.lab.S.scores.length)).toBe(done);
+  expect(await page.evaluate(() => window.lab.S.count)).toBe(6);
   await scanMenu(page, 'Stop scanning');
   await expect(page.locator('#start')).toBeVisible();
 });
@@ -427,9 +432,8 @@ test('AR: a real staircase becomes a hole', async ({ page }) => {
     const { ROOMS, copyRoom } = await import('/js/rooms.js');
     window.phone.room = copyRoom(ROOMS[3]);
     window.phone.changeRoom();
-    document.getElementById('ar').hidden = false;
   });
-  await page.getByRole('button', { name: 'Play in my room' }).click();
+  await scan(page);
   // Set the floor on the bottom step by mistake. It should notice and correct itself.
   await page.evaluate(() => window.phone.stand(-1, 1.6, -1.08, 0.07, 0.18));
   await page.waitForTimeout(1000);
@@ -558,7 +562,6 @@ test('closing the game keeps the round, and Easy shows where the ball will go', 
   // changing room goes straight to the rooms
   await expect(page.locator('#roomPanel')).toBeVisible();
   await shut(page);
-  await expect(page.locator('#setupBest')).toContainText('Your best:');
   await expect(page.locator('#bestLine')).toContainText('Your best for 4 holes on Easy');
 });
 
@@ -568,9 +571,7 @@ test('while scanning, arrows and a hole count show what is still missing', async
   await page.addInitScript({ content: readFileSync(iwer, 'utf8') });
   await page.goto('/');
   await page.evaluate(pretendPhone);
-  await page.evaluate(() => (document.getElementById('ar').hidden = false));
-  await setup(page, '9 holes');
-  await page.getByRole('button', { name: 'Play in my room' }).click();
+  await scan(page, '9 holes');
   await page.evaluate(() => window.phone.stand(-1.6, 1.2, -1.2, 0.4));
   await page.waitForTimeout(1000);
   // the safety note shows until the floor is found, and the progress only after that
@@ -753,8 +754,9 @@ test('trick shots can be turned off, and stay off', async ({ page }) => {
 test('panels open and close every way, and the menu pauses the ball', async ({ page }) => {
   test.setTimeout(150_000);
   await page.goto('/');
+  await page.evaluate(() => (document.getElementById('ar').hidden = false));
   for (const [button, panel] of [
-    ['#setupOpen', '#setup'],
+    ['#ar', '#setup'],
     ['#roomsOpen', '#roomPanel'],
     ['#settingsOpen', '#settings'],
   ]) {
@@ -956,12 +958,11 @@ test('eighteen holes in a room, but nine at most in AR', async ({ page }) => {
   const iwer = join(dirname(createRequire(import.meta.url).resolve('iwer/package.json')), 'build/iwer.min.js');
   await page.addInitScript({ content: readFileSync(iwer, 'utf8') });
   await page.reload();
-  await expect(page.locator('#setupLine')).toContainText('18 holes');
   await page.evaluate(pretendPhone);
   await page.evaluate(() => (document.getElementById('ar').hidden = false));
   // with AR on offer, 18 is only a choice under Play anywhere
   const eighteen = page.getByRole('button', { name: '18 holes', exact: true });
-  await page.locator('#setupOpen').click();
+  await page.locator('#ar').click();
   await expect(page.getByRole('button', { name: '9 holes', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(eighteen).toBeHidden();
   await expect(page.locator('#setupLine')).toContainText('9 holes');
@@ -980,7 +981,7 @@ test('eighteen holes in a room, but nine at most in AR', async ({ page }) => {
   await expect(page.locator('#setupLine')).toContainText('9 holes');
   if (process.env.SHOTS) await page.waitForTimeout(400);
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/holes-start.png` });
-  await page.getByRole('button', { name: 'Play in my room' }).click();
+  await scan(page);
   await expect(page.locator('#scan')).toBeVisible();
   expect(await page.evaluate(() => window.lab.S.count)).toBe(9);
 });
@@ -1033,8 +1034,7 @@ test('when the depth sensor goes quiet, scanning carries on, says so, and recove
   await page.addInitScript({ content: readFileSync(iwer, 'utf8') });
   await page.goto('/');
   await page.evaluate(pretendPhone);
-  await page.evaluate(() => (document.getElementById('ar').hidden = false));
-  await page.getByRole('button', { name: 'Play in my room' }).click();
+  await scan(page);
   await page.evaluate(() => window.phone.stand(-1.6, 1.2, -1.2, 0.4));
   await page.waitForTimeout(1000);
   // the sensor stays on while the floor is being found, so it's ready to go
@@ -1100,13 +1100,18 @@ for (const kind of ['CloseWatcher', 'history'])
       await page.waitForTimeout(150);
     };
     await expect(page.locator('#start')).toBeVisible();
+    await page.evaluate(() => (document.getElementById('ar').hidden = false));
     // the party screen, more than once
     for (let k = 0; k < 2; k++) {
-      await page.locator('#setupOpen').click();
+      await page.locator('#ar').click();
       await page.getByRole('button', { name: 'Party', exact: true }).click();
       await expect(page.locator('#party')).toBeVisible();
       await back();
       await expect(page.locator('#party')).toBeHidden();
+      // the choices it was opened from, then the start screen
+      await expect(page.locator('#setup')).toBeVisible();
+      await back();
+      await expect(page.locator('#setup')).toBeHidden();
       await expect(page.locator('#start')).toBeVisible();
     }
     // straight after opening, before the next frame is drawn
@@ -1256,10 +1261,12 @@ test('AR party: after a hole in one and its replay, the hole is still there for 
   await page.goto('/');
   await page.evaluate(pretendPhone);
   await page.evaluate(() => (document.getElementById('ar').hidden = false));
-  await page.locator('#setupOpen').click();
+  await page.locator('#ar').click();
   await page.getByRole('button', { name: 'Party', exact: true }).click();
   await page.locator('#partyGo').click();
-  await page.locator('#ar').click();
+  // straight back to the same panel, ready to start
+  await expect(page.locator('#partyLine')).toBeVisible();
+  await page.locator('#scanStart').click();
   await page.evaluate(() => window.phone.stand(-1.6, 1.2, -1.2, 0.4));
   await page.waitForTimeout(1000);
   await page.getByRole('button', { name: 'This is the floor' }).click();

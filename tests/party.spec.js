@@ -1,6 +1,6 @@
 // Plays whole parties in the browser.
 import { test, expect } from '@playwright/test';
-import { setup, party, room, menu } from './ui.js';
+import { choices, setup, party, room, menu } from './ui.js';
 
 test.beforeEach(async ({ page }) => {
   page.on('pageerror', (e) => {
@@ -13,7 +13,7 @@ const setUp = async (page, names, per = 'After each hole') => {
   for (let i = 2; i < names.length; i++) await page.getByRole('button', { name: 'Add a player' }).click();
   for (const [i, n] of names.entries()) await page.getByLabel(`Player ${i + 1}’s name`).fill(n);
   await page.getByRole('button', { name: per }).click();
-  await page.getByRole('button', { name: 'Pick where to play' }).click();
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
 };
 const ready = async (page, name) => {
   await expect(page.locator('#passName')).toHaveText(name, { timeout: 15_000 });
@@ -152,7 +152,7 @@ test('names are checked, colors never clash, and ending asks first', async ({ pa
   await party(page);
   await page.getByLabel('Player 1’s name').fill('Ava');
   await page.getByLabel('Player 2’s name').fill('ava');
-  await page.getByRole('button', { name: 'Pick where to play' }).click();
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
   await expect(page.locator('#partyProblem')).toContainText('two players called');
   await page.getByLabel('Player 2’s name').fill('');
   for (let i = 0; i < 4; i++) await page.getByRole('button', { name: 'Add a player' }).click();
@@ -161,7 +161,7 @@ test('names are checked, colors never clash, and ending asks first', async ({ pa
   const colors = await page.locator('#people li > button:first-child').evaluateAll((l) => l.map((b) => b.ariaLabel));
   expect(new Set(colors).size).toBe(6);
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/party-setup.png` });
-  await page.getByRole('button', { name: 'Pick where to play' }).click();
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
   await expect(page.locator('#partyLine')).toContainText('6 players');
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/party-start.png` });
   await room(page, 'Bedroom');
@@ -251,16 +251,11 @@ test('the start screen and every panel fit without scrolling, whatever they have
         const $ = (id) => document.getElementById(id);
         $('ar').hidden = false;
         $('roomsOpen').classList.remove('go');
-        $('arNote').textContent =
-          state === 'full'
-            ? 'AR stops when the screen locks or another app opens. Tap Play in my room and scan again to carry on from hole 10.'
-            : '';
+        $('arNote').textContent = state === 'full' ? 'AR stops when the screen locks or another app opens.' : '';
         $('setupLine').textContent = state === 'party' ? 'Party of 6, 9 holes, Normal' : 'Just me, 9 holes, Normal';
-        $('setupBest').textContent =
-          state === 'party' ? 'Asher, Dad, Mia, Grandma Jo, Ben, Christopher' : 'Your best: 12 under par';
         for (const id of ['updateBox', 'roundBox', 'reportBox']) $(id).hidden = state === 'plain';
         $('updateBox').hidden = state !== 'party';
-        $('roundBox').firstElementChild.textContent = 'You played 8 of 9 holes in the living room.';
+        $('roundBox').firstElementChild.textContent = 'You played 8 of 9 holes in your room. Scan again to carry on.';
         const b = document.querySelector('.board'),
           words = [...document.querySelectorAll('.title > *')].map((q) => q.getBoundingClientRect().bottom),
           r = b.getBoundingClientRect();
@@ -275,6 +270,11 @@ test('the start screen and every panel fit without scrolling, whatever they have
         await page.screenshot({ path: `${process.env.SHOTS}/start-${width}x${height}-${state}.png` });
       expect.soft(box, `${state} on ${width} by ${height}`).toEqual({ scroll: 0, clear: true, bottom: true, wide: 0 });
     }
+    // Your round ends with one button, and Play in my room with two
+    await page.evaluate(() => {
+      document.getElementById('setupDone').hidden = true;
+      for (const q of ['scanStart', 'setupBack']) document.getElementById(q).hidden = false;
+    });
     for (const id of ['setup', 'roomPanel', 'settings', 'menu', 'scanMenu']) {
       const over = await page.evaluate((id) => {
         const $ = (q) => document.getElementById(q);
@@ -297,10 +297,22 @@ test('the start screen and every panel fit without scrolling, whatever they have
   }
 });
 
+test('held sideways, the choices and the start button still fit', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 800, height: 390 });
+  await page.reload();
+  await page.evaluate(() => (document.getElementById('ar').hidden = false));
+  await page.locator('#ar').click();
+  await expect(page.locator('#scanStart')).toBeInViewport({ ratio: 1 });
+  await expect(page.locator('#setupBack')).toBeInViewport({ ratio: 1 });
+  await page.locator('#setupBack').click();
+  await expect(page.locator('#setup')).toBeHidden();
+});
+
 test('the round panel keeps one height, whatever is chosen', async ({ page }) => {
   await page.evaluate(() => localStorage.setItem('links-best', JSON.stringify({ '1-4': -4 })));
   await page.reload();
-  await page.locator('#setupOpen').click();
+  await choices(page);
   await page.waitForTimeout(400);
   const tall = () => page.evaluate(() => Math.round(document.getElementById('setup').getBoundingClientRect().height));
   const first = await tall();
@@ -316,7 +328,7 @@ test('the round panel keeps one height, whatever is chosen', async ({ page }) =>
   // and with a party's names in the same spot
   await page.getByRole('button', { name: 'Party', exact: true }).click();
   await page.locator('#partyGo').click();
-  await page.locator('#setupOpen').click();
+  await choices(page);
   await page.waitForTimeout(400);
   await expect(page.locator('#partyLine')).toBeVisible();
   expect(await tall()).toBe(first);

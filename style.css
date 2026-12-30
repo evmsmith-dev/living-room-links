@@ -1184,33 +1184,24 @@ tr.total td {
 .board .small:empty {
   display: none;
 }
-#setupOpen {
+#ar:not([hidden]) {
   display: flex;
   align-items: center;
-  gap: 12px;
-  min-height: 60px;
-  padding: 8px 16px;
-  border-radius: 14px;
-  background: var(--deep);
-  color: var(--chalk);
+  justify-content: center;
+  gap: 14px;
+}
+#ar svg {
+  flex: none;
+  margin: 0;
+}
+#ar span {
+  display: grid;
+  gap: 2px;
   text-align: left;
 }
-#setupOpen span {
-  flex: 1;
-  display: grid;
-  gap: 3px;
-}
-#setupOpen small {
-  overflow: hidden;
+#ar small {
   font-size: 14px;
-  font-weight: 400;
-  color: #c3cffb;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-#setupOpen u {
-  color: var(--ball);
-  text-underline-offset: 3px;
+  font-weight: 600;
 }
 .board .go {
   min-height: 64px;
@@ -1511,6 +1502,34 @@ tr.total td {
 }
 .slot > * {
   margin: 0;
+}
+/* On a phone held sideways, labels go beside their buttons, and Back beside the main one, so it all fits */
+@media (max-height: 520px) {
+  #setup:not([hidden]) {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: center;
+    gap: 6px 16px;
+    padding: 10px 18px 12px;
+  }
+  #setup::before,
+  #setup h2,
+  #setup .slot {
+    grid-column: 1 / -1;
+  }
+  #setup .slot {
+    height: 40px;
+  }
+  #setup button {
+    min-height: 40px;
+  }
+  #setup .go {
+    grid-column: 2;
+    margin-top: 0;
+  }
+  #setupBack {
+    grid-area: 7 / 1;
+  }
 }
 #anySetup {
   display: flex;

@@ -59,7 +59,7 @@ Rolling, drops and steps follow real gravity and friction. Hitting a rail costs 
 - **House Tour:** one round that moves from room to room, with two or three holes in each.
 - **Daily course:** six holes, the same for everyone with the same version of the game, and new each day. The first round of the day counts.
 
-Tap **Change** on the start screen to choose **Easy**, **Normal** or **Tricky**. Easy has wider lanes, bigger cups and less in the way. Tricky has narrower lanes, more hidden cups and extra walls. On Easy, a dotted line shows where the ball will roll and bounce for the first second or so. It turns yellow when the putt would go in.
+After tapping **Play in my room**, or **Change** under **Play anywhere**, choose **Easy**, **Normal** or **Tricky**. Easy has wider lanes, bigger cups and less in the way. Tricky has narrower lanes, more hidden cups and extra walls. On Easy, a dotted line shows where the ball will roll and bounce for the first second or so. It turns yellow when the putt would go in.
 
 Most holes have a **trick shot**, such as bouncing in off a wall. Doing it wins a star, which doesn't change your score. The game only offers a trick that a simulated putt has managed on that hole. To play without them, open **Settings**, at the top of the start screen, and tap **Trick shots**. A hole in one is shown again in slow motion.
 
@@ -73,7 +73,7 @@ Clear the floor, play with a grown-up nearby, and look up when you walk.
 
 ## Party
 
-Two to six people take turns on one phone, in your own room or any other. Tap **Change** on the start screen, choose **Party**, type everyone's names and tap a ball to change its color.
+Two to six people take turns on one phone, in your own room or any other. Tap **Play in my room**, or **Change** under **Play anywhere**. Then choose **Party**, type everyone's names and tap a ball to change its color.
 
 - Pass the phone after each hole or after each putt.
 - Fewest putts wins. Whoever did best on the last hole tees off first, and a tie shares the place.

@@ -238,26 +238,27 @@ addEventListener('popstate', () => {
 });
 if (!('CloseWatcher' in window)) addEventListener('keydown', (e) => e.key === 'Escape' && goBack());
 for (const [button, id] of [
-  ['setupOpen', 'setup'],
   ['settingsOpen', 'settings'],
   ['menuOpen', 'menu'],
   ['scanMenuOpen', 'scanMenu'],
 ])
   $(button).onclick = () => {
     cameFrom = null;
-    if (id === 'setup') showBest();
     openPanel(id);
   };
 $('roomsOpen').onclick = () => openPlaces();
-$('anySetup').onclick = () => {
-  cameFrom = 'roomPanel';
+// The same choices serve both ways to play. For the player's own room, the panel ends with the button that starts AR.
+function openSetup(from) {
+  cameFrom = from;
   showBest();
+  $('setupTitle').textContent = from ? 'Your round' : 'Play in my room';
+  $('setupDone').hidden = !from;
+  $('scanStart').hidden = $('setupBack').hidden = !!from;
   openPanel('setup');
-};
-$('setup').querySelector('.shut').onclick = () => {
-  if (cameFrom) openPlaces();
-  else shutPanel();
-};
+}
+$('ar').onclick = () => openSetup(null);
+$('anySetup').onclick = () => openSetup('roomPanel');
+$('setupDone').onclick = () => openPlaces();
 function openPlaces() {
   cameFrom = null;
   showBest();
@@ -917,14 +918,15 @@ $('partyGo').onclick = () => {
   if (problem) return;
   crew.on = true;
   drawWho();
-  const back = cameFrom;
   screen('start');
-  if (back) openPlaces();
+  if (cameFrom) openPlaces();
+  else openSetup(null);
 };
 $('partyBack').onclick = () => {
   if (nameProblem(crew.people.map((p) => p.name))) crew.on = false;
   drawWho();
   screen('start');
+  openSetup(cameFrom);
 };
 $('solo').onclick = () => {
   crew.on = false;
@@ -1144,9 +1146,14 @@ function menu() {
 }
 
 // ---- AR ----
-$('ar').onclick = async () => {
+$('scanStart').onclick = () => {
+  S.kept = S.keptParty = null; // a new round. Carry on is what goes back to an old one.
+  startScan();
+};
+async function startScan() {
+  if (S.eyes || $('ar').disabled) return;
   sound.wakeSound();
-  $('ar').disabled = true;
+  $('ar').disabled = $('scanStart').disabled = $('roundGo').disabled = true;
   try {
     S.eyes = await startAR($('ui'), () => {
       // Android stops AR when the screen locks or another app opens. Keep the scores for a new scan.
@@ -1157,20 +1164,22 @@ $('ar').onclick = async () => {
           (early ? S.scores.length > 0 && S.scores.length < S.count : S.scores.length < S.holes.length);
       S.kept = cut || (S.kept && !S.leaving) ? (cut ? S.scores : S.kept) : null;
       S.keptParty = S.kept ? S.party || S.keptParty : null;
+      S.keptSet = { count: S.count, level: S.level, total: early ? S.count : S.holes.length };
+      if (!S.kept?.length) S.kept = S.keptParty = null; // nothing to carry on with yet
       S.leaving = false;
       W.size();
       menu();
-      if (S.kept)
-        $('arNote').textContent =
-          `AR stops when the screen locks or another app opens. Tap Play in my room and scan again to carry on from hole ${S.kept.length + 1}.`;
+      $('arNote').textContent = cut ? 'AR stops when the screen locks or another app opens.' : '';
     });
   } catch {
+    shutPanel(); // so the reason can be seen
     $('arNote').textContent =
       'AR didn’t start. Allow the camera for this site, then try again. Play anywhere still works.';
     return;
   } finally {
-    $('ar').disabled = false;
+    $('ar').disabled = $('scanStart').disabled = $('roundGo').disabled = false;
   }
+  $('arNote').textContent = '';
   map.clear();
   S.eyes.slid = slide;
   label([]);
@@ -1202,7 +1211,7 @@ $('ar').onclick = async () => {
   $('key').hidden = $('keyTitle').hidden = true;
   meter(0, 'Looking for clear floor');
   $('scanGo').textContent = 'This is the floor';
-};
+}
 const NEED = 2; // square metres of clear floor
 let lastTick = 0;
 function meter(k, text) {
@@ -1428,25 +1437,23 @@ try {
 const LEVEL = ['Easy', 'Normal', 'Tricky'];
 function offerRound() {
   const r = lastRound(),
-    usable = r && !S.kept && (r.ar ? !$('ar').hidden : ROOMS[r.room]),
+    usable = r && (r.ar ? !$('ar').hidden : ROOMS[r.room]),
     where = r?.tour ? 'the House Tour' : r?.daily ? 'a daily course' : r?.ar ? 'your room' : null;
-  $('roundBox').hidden = !usable;
-  if (usable)
+  $('roundBox').hidden = !usable && !S.kept;
+  if (S.kept)
+    $('roundBox').firstElementChild.textContent =
+      `You played ${S.kept.length} of ${S.keptSet.total} holes in your room. Scan again to carry on.`;
+  else if (usable)
     $('roundBox').firstElementChild.textContent =
       `You played ${r.scores.length} of ${r.total} holes in ${where || `the ${ROOMS[r.room].name.toLowerCase()}`}.`;
   showBest();
 }
 // A round in the player's own room is 9 holes at most: any longer is too much holding up a phone, and too hard on
-// the battery. So 18 is only offered under Play anywhere, or everywhere on a device without AR.
+// the battery. So 18 is only offered under Play anywhere.
 const LONGEST = 9;
-let noAR = false; // until the device has been checked, it might have it
-const longest = () => (noAR && $('ar').hidden ? 18 : LONGEST);
 function showBest() {
-  const most = cameFrom ? 18 : longest(),
+  const most = cameFrom ? 18 : LONGEST,
     n = Math.min(most, S.count),
-    // the start screen always shows its own, whichever panel is open
-    first = Math.min(longest(), S.count),
-    firstBest = bestFor(S.level, first),
     best = bestFor(S.level, n),
     set = `${n} holes on ${LEVEL[S.level]}`,
     line = (k) => `${crew.on ? `Party of ${crew.people.length}` : 'Just me'}, ${k} holes, ${LEVEL[S.level]}`;
@@ -1458,28 +1465,35 @@ function showBest() {
   // One of these always shows, so the panel never changes height
   $('bestLine').hidden = crew.on;
   $('bestLine').textContent = best === null ? `No score yet for ${set}` : `Your best for ${set}: ${versusPar(best)}`;
-  // the whole setup in one line, on the start screen
-  $('setupLine').textContent = line(first);
+  // the whole setup in one line, for each way to play
+  $('setupLine').textContent = line(Math.min(LONGEST, S.count));
   $('anySetup').firstElementChild.textContent = line(S.count);
-  $('setupBest').textContent = crew.on
-    ? crew.people.map((p) => p.name).join(', ')
-    : firstBest === null
-      ? 'No score yet'
-      : `Your best: ${versusPar(firstBest)}`;
 }
 $('roundGo').onclick = () => {
+  if (S.kept) return carryOn();
   const r = lastRound();
   if (!r) return offerRound();
   if (r.daily) return playDaily(r);
+  if (r.ar) {
+    S.kept = r.scores;
+    S.keptParty = null;
+    S.keptSet = r;
+    return carryOn();
+  }
   choose(r.count);
   setLevel(r.level);
   if (r.tour) return playTour(r);
-  if (!r.ar) return playRoom(r.room, r);
-  S.kept = r.scores;
-  S.keptParty = null;
-  $('ar').click();
+  playRoom(r.room, r);
 };
+// Back to a round in the player's own room, with the holes and difficulty it began with
+function carryOn() {
+  const { count, level } = S.keptSet;
+  if (count !== Math.min(LONGEST, S.picked)) choose(count);
+  setLevel(level);
+  startScan();
+}
 $('roundDrop').onclick = () => {
+  S.kept = S.keptParty = null;
   dropRound();
   offerRound();
 };
@@ -2512,7 +2526,7 @@ menu();
 startUpdates();
 W.renderer.setAnimationLoop(tick);
 canAR().then((ok) => {
-  $('ar').hidden = noAR = !ok;
+  $('ar').hidden = !ok;
   if (S.phase === 'menu') offerRound();
   $('roomsOpen').classList.toggle('go', !ok); // without AR, this is the way to play
   $('arNote').textContent = ok
