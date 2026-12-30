@@ -13,7 +13,7 @@ const setUp = async (page, names, per = 'After each hole') => {
   for (let i = 2; i < names.length; i++) await page.getByRole('button', { name: 'Add a player' }).click();
   for (const [i, n] of names.entries()) await page.getByLabel(`Player ${i + 1}’s name`).fill(n);
   await page.getByRole('button', { name: per }).click();
-  await page.getByRole('button', { name: 'Done', exact: true }).click();
+  await page.locator('#partyGo').click();
 };
 const ready = async (page, name) => {
   await expect(page.locator('#passName')).toHaveText(name, { timeout: 15_000 });
@@ -152,7 +152,7 @@ test('names are checked, colors never clash, and ending asks first', async ({ pa
   await party(page);
   await page.getByLabel('Player 1’s name').fill('Ava');
   await page.getByLabel('Player 2’s name').fill('ava');
-  await page.getByRole('button', { name: 'Done', exact: true }).click();
+  await page.locator('#partyGo').click();
   await expect(page.locator('#partyProblem')).toContainText('two players called');
   await page.getByLabel('Player 2’s name').fill('');
   for (let i = 0; i < 4; i++) await page.getByRole('button', { name: 'Add a player' }).click();
@@ -161,7 +161,7 @@ test('names are checked, colors never clash, and ending asks first', async ({ pa
   const colors = await page.locator('#people li > button:first-child').evaluateAll((l) => l.map((b) => b.ariaLabel));
   expect(new Set(colors).size).toBe(6);
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/party-setup.png` });
-  await page.getByRole('button', { name: 'Done', exact: true }).click();
+  await page.locator('#partyGo').click();
   await expect(page.locator('#partyLine')).toContainText('6 players');
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/party-start.png` });
   await room(page, 'Bedroom');
