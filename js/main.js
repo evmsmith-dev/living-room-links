@@ -110,6 +110,7 @@ const ICONS = {
   leave: 'M6 6l12 12M18 6L6 18',
   install: 'M12 4v11M7.500 11l4.500 4.500 4.500-4.500M5 20h14',
   move: 'M4 11V8a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3v3M4 11a2 2 0 0 1 2 2v2h12v-2a2 2 0 1 1 3 1.7V19H3v-4.300A2 2 0 0 1 4 11zM6 19v2M18 19v2',
+  find: 'M12 3v11M7.5 9.5 12 14l4.5-4.5M5 20h14',
   scan: 'M7 3H4a1 1 0 0 0-1 1v3M17 3h3a1 1 0 0 1 1 1v3M7 21H4a1 1 0 0 1-1-1v-3M17 21h3a1 1 0 0 0 1-1v-3M3 12h18',
   problem: 'M4 5h16v11h-8l-5 4v-4H4zM12 8v3M12 13.200v.1',
   lampOn:
@@ -372,6 +373,7 @@ function startHole(i) {
   $('holeNo').textContent = S.at + 1;
   $('holeName').textContent = h.name;
   $('par').textContent = `Par ${h.par}`;
+  icon('bring', 'find', 'Bring the hole here', '');
   icon('change', S.eyes ? 'scan' : 'move', S.eyes ? 'Scan again' : 'Move furniture', '');
   $('playThis').hidden = true;
   $('dots').replaceChildren(
@@ -1951,6 +1953,21 @@ $('change').onclick = () => {
   $('skip').hidden = true;
   tip('Drag any piece of furniture. The course redesigns itself around it.', 0);
 };
+// The phone can lose its place in the room, and then the course is somewhere else. This puts the hole back on the floor
+// in front of the player, with everyone's scores and putts as they were.
+$('bring').onclick = () => {
+  const h = S.holes[S.at],
+    s = field(h, h.s, S.ball.x, S.ball.z),
+    ahead = h.path[h.along.findIndex((v) => v >= s + 0.3)] || h.cup;
+  shutPanel();
+  if (!S.eyes.bring([S.ball.x, S.ball.z], ahead)) {
+    tip('Point the phone at the floor in front of you, then tap Bring the hole here again.', 6000);
+    return;
+  }
+  // what was scanned is no longer where the phone thinks it is, so it mustn't hide the hole
+  W.stopHiding();
+  tip('The hole is here now. To fit the next holes to the furniture again, tap Scan again in the menu.', 7000);
+};
 $('playThis').onclick = () => startHole(S.scores.length);
 let quiet = false;
 try {
@@ -2449,6 +2466,15 @@ export function tick(ms, frame) {
   if ($('swap').hidden === canSwap()) $('swap').hidden = !canSwap();
   const redo = !S.daily && S.phase === 'aim' && !S.ball.moving; // everyone's daily course is the same
   if ($('change').hidden === redo) $('change').hidden = !redo;
+  const fetch = !!S.eyes && S.phase === 'aim' && !S.ball.moving;
+  if ($('bring').hidden === fetch) $('bring').hidden = !fetch;
+  if (S.eyes?.strayed && S.eyes.strayed !== S.told && S.phase === 'aim') {
+    S.told = S.eyes.strayed;
+    tip(
+      'The phone lost its place for a moment. If the hole has moved, open the menu and tap Bring the hole here.',
+      9000,
+    );
+  }
   W.updateWorld(dt, again ? S.show.t : t, S.phase === 'menu' ? null : again ? S.show.b : b);
   if (b) {
     eyeCam().getWorldPosition(eye);

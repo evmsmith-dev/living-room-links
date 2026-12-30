@@ -12,6 +12,7 @@ export async function canAR() {
   }
 }
 const m = new THREE.Matrix4(),
+  world4 = new THREE.Matrix4(),
   p = new THREE.Vector3(),
   one = new THREE.Vector3(1, 1, 1);
 
@@ -75,8 +76,16 @@ export async function startAR(overlay, onEnd) {
     // for problem reports: how often depth was asked for, came, and had enough in it, and how often it was restarted
     sense: { asked: 0, came: 0, good: 0, restarts: 0, byRay: 0 },
   };
+  // Also for problem reports: when the phone lost its place, and when the course had to move because of it
+  const began = performance.now(),
+    note = (what, far = 0) => {
+      const list = (eyes.sense.moves ??= []);
+      if (list.length > 30) list.splice(10, 1);
+      list.push([Math.round((performance.now() - began) / 1000), what, Math.round(far * 100)]);
+    };
   // The phone can move its idea of where zero is. Shift the course to match, so it stays on the same floor.
   space.addEventListener?.('reset', (e) => {
+    note('reset');
     // a pinned course follows its pin, as long as the phone can still tell where that is
     if (!e.transform || pinned) return;
     root.updateMatrix();
@@ -88,6 +97,8 @@ export async function startAR(overlay, onEnd) {
     pinned = false,
     heights = [], // where the floor was seen during play, to notice if the course no longer sits on it
     settle = 0,
+    was = null, // where the player stood on the course a moment ago
+    strayed = 0,
     anchorStart = null,
     rootStart = null,
     ticks = 0,
@@ -129,6 +140,41 @@ export async function startAR(overlay, onEnd) {
       .catch(() => {});
   };
 
+  // Puts the hole on the floor the phone is pointed at, for when the phone has lost its place and the course is somewhere
+  // else. The ball goes in the middle of the screen, with the way to the cup leading away from the player.
+  let bring = null;
+  eyes.bring = (ball, ahead) => {
+    if (!eyes.hit) return false;
+    bring = { ball, ahead };
+    return true;
+  };
+  const bringHere = ({ ball, ahead }) => {
+    const look = new THREE.Vector3(),
+      up = new THREE.Vector3(0, 1, 0);
+    renderer.xr.getCamera().getWorldDirection(look);
+    const turn = Math.atan2(look.x, look.z) - Math.atan2(ahead[0] - ball[0], ahead[1] - ball[1]);
+    root.quaternion.setFromAxisAngle(up, turn);
+    root.position
+      .setFromMatrixPosition(eyes.hit.matrix)
+      .sub(p.set(ball[0], 0, ball[1]).applyQuaternion(root.quaternion));
+    root.updateMatrixWorld(true);
+    settle = 0;
+    heights = [];
+    strayed = 0;
+    was = null;
+    note('brought');
+    // pin it again, to where it is now
+    anchor = null;
+    pinned = false;
+    eyes.hit.result
+      .createAnchor?.()
+      .then((a) => {
+        anchor = a;
+        anchorStart = null;
+      })
+      .catch(() => {});
+  };
+
   // rest is true once the course is built, when nothing needs measuring
   eyes.tick = (frame, map, sensing, rest) => {
     ticks++;
@@ -161,9 +207,12 @@ export async function startAR(overlay, onEnd) {
     }
     const pose = frame.getViewerPose(space);
     // Without a position, the picture can't line up with the room
-    eyes.lost = !pose || pose.emulatedPosition;
+    const gone = !pose || !!pose.emulatedPosition;
+    if (gone !== eyes.lost && ticks > 1) note(gone ? 'lost' : 'found');
+    eyes.lost = gone;
     if (!pose) return;
     const view = pose.views[0];
+    const had = pinned;
     pinned = false;
     if (anchor && frame.trackedAnchors?.has(anchor)) {
       const a = frame.getPose(anchor.anchorSpace, space);
@@ -174,9 +223,12 @@ export async function startAR(overlay, onEnd) {
           anchorStart = m.clone().invert();
           rootStart = new THREE.Matrix4().compose(root.position, root.quaternion, one);
         }
+        const from = root.position.clone();
         m.multiply(anchorStart).multiply(rootStart).decompose(root.position, root.quaternion, p);
+        if (from.distanceTo(root.position) > 0.2) note('jumped', from.distanceTo(root.position));
       }
     }
+    if (had !== pinned) note(pinned ? 'pinned' : 'unpinned');
     root.updateMatrixWorld(true);
     const toRoom = m.copy(root.matrixWorld).invert().clone();
     rays.forEach((r, i) => {
@@ -200,6 +252,26 @@ export async function startAR(overlay, onEnd) {
         for (let b = -1.5; b <= 1.5; b++) map.add(p.x + a * 0.06, p.y, p.z + b * 0.06, null, 0.01);
     });
     if (asked && eyes.hit) placeFloor();
+    if (bring && eyes.hit) {
+      bringHere(bring);
+      bring = null;
+      eyes.strayed = 0;
+      return;
+    }
+    // Nobody crosses a room between two pictures. If it looks that way, the phone has lost its place.
+    if (rest && !gone) {
+      const at = p.setFromMatrixPosition(world4.fromArray(pose.transform.matrix)).applyMatrix4(toRoom).clone();
+      if (was) {
+        const far = Math.hypot(at.x - was.at.x, at.z - was.at.z),
+          secs = Math.max(0.1, (now - was.now) / 1000);
+        if (far > 0.5 && far / secs > 3) {
+          note('strayed', far);
+          strayed = now;
+        }
+      }
+      was = { at, now };
+    } else if (!rest) was = null;
+    eyes.strayed = strayed;
     // During play depth is off, but the one ray that's left still meets the floor. If it keeps finding well-known floor
     // too high or too low, in more than one place, the phone's sense of height has slipped: ease the course back.
     if (rest && eyes.floorSet && !eyes.lost) {

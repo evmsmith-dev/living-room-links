@@ -1248,3 +1248,108 @@ test('small things: a clean first picture, new holes after a redesign, and marke
   });
   expect(repeats).toBe(0);
 });
+
+test('AR party: after a hole in one and its replay, the hole is still there for the next player', async ({ page }) => {
+  test.setTimeout(240_000);
+  const iwer = join(dirname(createRequire(import.meta.url).resolve('iwer/package.json')), 'build/iwer.min.js');
+  await page.addInitScript({ content: readFileSync(iwer, 'utf8') });
+  await page.goto('/');
+  await page.evaluate(pretendPhone);
+  await page.evaluate(() => (document.getElementById('ar').hidden = false));
+  await page.locator('#setupOpen').click();
+  await page.getByRole('button', { name: 'Party', exact: true }).click();
+  await page.locator('#partyGo').click();
+  await page.locator('#ar').click();
+  await page.evaluate(() => window.phone.stand(-1.6, 1.2, -1.2, 0.4));
+  await page.waitForTimeout(1000);
+  await page.getByRole('button', { name: 'This is the floor' }).click();
+  for (const at of [
+    [-1.4, 0.8, -1.6, -0.4],
+    [0, 0.4, 1, -1],
+    [0, 0.4, -1, 1.5],
+    [0.3, 0.3, 1.8, 1.5],
+    [-0.5, 0.8, 0, -1.5],
+  ]) {
+    await page.evaluate((a) => window.phone.stand(...a), at);
+    await page.waitForTimeout(1800);
+  }
+  await page.getByRole('button', { name: /Build/ }).click();
+  await page.locator('#ready').click({ timeout: 40_000 });
+  const place = () => page.evaluate(() => window.lab.W.root.position.toArray());
+  const before = await place();
+  // a tap-in, on the first putt. The course is different every time, so try until one drops.
+  for (let k = 0; k < 8; k++) {
+    await page.waitForFunction(() => window.lab.S.phase === 'aim');
+    await page.evaluate((n) => {
+      const { S, putt } = window.lab,
+        h = S.holes[S.at],
+        p = h.path.findLast((q) => Math.hypot(q[0] - h.cup[0], q[1] - h.cup[1]) > 0.2);
+      S.strokes = 0;
+      S.tape = [];
+      Object.assign(S.ball, { x: p[0], z: p[1] });
+      putt(Math.atan2(h.cup[0] - p[0], h.cup[1] - p[1]), 0.12 + (n % 4) * 0.03);
+    }, k);
+    await page.waitForFunction(() => window.lab.S.phase !== 'roll', null, { timeout: 20_000 });
+    if (await page.evaluate(() => window.lab.S.ball.in)) break;
+  }
+  await expect(page.locator('#replay')).toBeVisible({ timeout: 20_000 });
+  // in the excitement the phone loses its pin and picks a new starting point, 2 m away
+  await page.evaluate(() => {
+    window.phone.unpinned = true;
+  });
+  await page.waitForTimeout(300);
+  await page.evaluate(() => window.phone.restart(2, -1));
+  await page.waitForTimeout(300);
+  const after = await place();
+  expect(after[0] - before[0]).toBeCloseTo(-2, 1);
+  expect(after[2] - before[2]).toBeCloseTo(1, 1);
+  // the next player gets the same hole, all of it
+  await page.locator('#ready').click({ timeout: 30_000 });
+  const now = await page.evaluate(() => {
+    const { S, W } = window.lab;
+    let n = 0;
+    W.ballMesh.parent.traverse((o) => (n += o.isMesh && o.visible ? 1 : 0));
+    return { at: S.at, strokes: S.strokes, shown: W.root.visible && n > 4, notes: S.eyes.sense.moves.map((q) => q[1]) };
+  });
+  expect(now).toMatchObject({ at: 0, strokes: 0, shown: true });
+  expect(now.notes).toEqual(expect.arrayContaining(['unpinned', 'reset']));
+
+  // The phone thinks it's somewhere else now, with no warning. The game notices, and one tap brings the hole back.
+  await page.evaluate(() => window.phone.stand(-1.6, 1.2, -1.2, 0.4));
+  await expect(page.locator('#tip')).toContainText('The phone lost its place', { timeout: 10_000 });
+  await page.evaluate(() => {
+    const { S, field } = window.lab,
+      h = S.holes[S.at];
+    // a putt already played counts, and the ball isn't on the tee any more
+    S.strokes = 1;
+    const p = h.path[Math.floor(h.path.length / 3)];
+    if (field(h, h.d, ...p) > 0) Object.assign(S.ball, { x: p[0], z: p[1] });
+  });
+  await page.locator('#menuOpen').click();
+  await page.getByRole('button', { name: 'Bring the hole here' }).click();
+  await expect(page.locator('#menu')).toBeHidden();
+  await page.waitForTimeout(600);
+  const back = await page.evaluate(() => {
+    const { S, W } = window.lab,
+      { THREE } = window.phone,
+      h = S.holes[S.at],
+      cam = W.renderer.xr.getCamera().cameras[0],
+      see = (x, z) => W.root.localToWorld(new THREE.Vector3(x, 0, z)),
+      ball = see(S.ball.x, S.ball.z),
+      s = window.lab.field(h, h.s, S.ball.x, S.ball.z),
+      next = see(...(h.path[h.along.findIndex((v) => v >= s + 0.3)] || h.cup)),
+      eye = new THREE.Vector3().setFromMatrixPosition(cam.matrixWorld),
+      far = (a) => Math.hypot(a.x - eye.x, a.z - eye.z),
+      spot = ball.clone().project(cam);
+    return {
+      middle: Math.hypot(spot.x, spot.y) < 0.12,
+      ahead: far(next) > far(ball) + 0.15,
+      floor: Math.abs(W.root.position.y + 1.45) < 0.05,
+      strokes: S.strokes,
+      hides: W.hiding(),
+    };
+  });
+  await expect(page.locator('#tip')).toContainText('The hole is here now');
+  expect(back).toEqual({ middle: true, ahead: true, floor: true, strokes: 1, hides: false });
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/ar-back.png` });
+});

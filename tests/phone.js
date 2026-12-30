@@ -79,6 +79,20 @@ export async function pretendPhone() {
   X.requestHitTestSource = async (q) => ({ d: q.offsetRay.d });
   X.requestLightProbe = async () => ({});
   F.getLightEstimate = () => ({ sphericalHarmonicsCoefficients: [phone.light, phone.light, phone.light] });
+  // One pin in the floor, which the phone can lose
+  const pin = { anchorSpace: {} },
+    poseOf = F.getPose;
+  Object.defineProperty(F, 'trackedAnchors', { get: () => new Set(phone.pin && !phone.unpinned ? [pin] : []) });
+  F.getPose = function (space, base) {
+    return space === pin.anchorSpace ? { transform: { matrix: phone.pin.elements } } : poseOf.call(this, space, base);
+  };
+  // The phone picks a new starting point, and tells the page
+  phone.restart = (x, z) => {
+    const space = window.lab.W.renderer.xr.getReferenceSpace(),
+      e = new Event('reset');
+    e.transform = { matrix: new THREE.Matrix4().makeTranslation(x, 0, z).elements };
+    space.dispatchEvent(e);
+  };
   F.getHitTestResults = function (src) {
     const space = window.lab.W.renderer.xr.getReferenceSpace(),
       w = new THREE.Matrix4().fromArray(this.getViewerPose(space).transform.matrix),
@@ -87,7 +101,7 @@ export async function pretendPhone() {
     if (!got || !got.flat) return [];
     const m = new THREE.Matrix4().setPosition(got.point),
       pose = { transform: { matrix: m.elements, position: got.point } };
-    return [{ getPose: () => pose }];
+    return [{ getPose: () => pose, createAnchor: async () => ((phone.pin = m.clone()), pin) }];
   };
   F.getDepthInformation = (view) => {
     const look = parts(view);

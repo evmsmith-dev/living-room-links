@@ -1852,6 +1852,12 @@ export function hideBehind(R) {
   blocks.instanceMatrix.needsUpdate = true;
 }
 
+// The scan no longer lines up with the room, so nothing from it may cover the hole
+export function stopHiding() {
+  heights.fill(0);
+  blocks.count = 0;
+  blocks.visible = false;
+}
 // A person who walked through the scan, or a wall measured slightly wrong, would hide the whole course.
 // So whenever the ball or much of the hole can't be seen, stop hiding things and show all of it.
 const covered = (e, x, y, z) => {
