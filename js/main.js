@@ -294,9 +294,21 @@ async function design(quiet, count = S.tour ? S.tour.legs[S.tour.leg] : S.count)
   if (got.holes.length) {
     Object.assign(S, got, { turned: [] });
     if (S.tour) S.holes = tourHoles(got.holes);
+    else if (S.scores.length && S.phase !== 'menu') S.holes = notPlayed(got.holes);
   }
   busy();
   return got.holes.length;
+}
+// The course was designed again partway through. Holes of a kind that's been played go in the places already behind the
+// player, so what's left is new.
+function notPlayed(list) {
+  const had = new Set(S.scores.map((s) => s.name)),
+    all = list.map((h, i) => ({ ...h, made: i })),
+    fresh = all.filter((h) => !had.has(h.name)),
+    left = Math.max(0, all.length - S.scores.length),
+    next = fresh.slice(0, left),
+    rest = all.filter((h) => !next.includes(h));
+  return [...rest.slice(0, all.length - next.length), ...next].map((h, i) => ({ ...h, number: i + 1 }));
 }
 // ---- House Tour: one round that moves from room to room ----
 const holesBefore = (k) => S.tour.legs.slice(0, k).reduce((a, n) => a + n, 0);
@@ -542,6 +554,9 @@ function welcome() {
   tip(
     (S.at === 0 && S.holes.length < S.count ? `There’s room for ${S.holes.length} different holes here. ` : '') +
       h.why +
+      // advice that only makes sense in the player's own room
+      (S.eyes && h.kind === 'stairs' ? ' Stay on the floor to putt, there’s no need to climb.' : '') +
+      (S.eyes && h.again ? ' Scan more of the room for more variety.' : '') +
       ' ' +
       (h.kind === 'gauntlet' && !h.hidden ? '' : PART[h.feature] || WORLD[h.theme](h.tint)) +
       swapTip(),
@@ -880,6 +895,7 @@ $('partyOpen').onclick = $('partyLine').onclick = () => {
   $('partyTitle').focus({ preventScroll: true });
 };
 $('addPerson').onclick = () => {
+  if (crew.people.length >= MAX) return;
   person();
   drawCrew(crew.people.length - 1);
 };
@@ -2289,7 +2305,7 @@ function pointTo(id, thing, top) {
   const a = behind ? (sx < 0 ? Math.PI : 0) : Math.atan2(-sy, sx),
     k = Math.min(
       (w / 2 - 54) / (Math.abs(Math.cos(a)) || 1e-6),
-      (h / 2 - 190 - top * 0.6) / (Math.abs(Math.sin(a)) || 1e-6),
+      Math.max(h * 0.12, h / 2 - 190 - top * 0.6) / (Math.abs(Math.sin(a)) || 1e-6),
     );
   el.style.transform = `translate(${w / 2 + Math.cos(a) * k}px, ${h / 2 + Math.sin(a) * k}px)`;
   el.style.setProperty('--turn', `${a}rad`);
@@ -2466,6 +2482,7 @@ canAR().then((ok) => {
 document.fonts.ready.then(() => S.phase === 'menu' && S.holes[S.at] && W.showHole(S.holes[S.at], S.R));
 if (location.hostname === 'localhost')
   window.lab = {
+    redesign: () => buildRoom(true),
     S,
     card,
     show,

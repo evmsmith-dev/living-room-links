@@ -1149,3 +1149,53 @@ test('the map moves along on a long walk, and nothing on it changes place', () =
   assert.ok(m.clearArea() > area + 2);
   assert.ok(centre(at(-6.6 - off, 0))[0] > -(N * CELL) / 2);
 });
+test('a hard putt climbs a steep ramp instead of bouncing off its foot', () => {
+  let climbs = 0;
+  for (const room of ROOMS)
+    for (let s = 1; s <= 3; s++)
+      for (const h of course(copyRoom(room), s, 6).holes.filter((q) => q.kind === 'climb')) {
+        climbs++;
+        const [foot] = h.lift[1],
+          [top, high] = h.lift.at(-2);
+        // as steep as the designer allows
+        h.lift = h.lift.map(([a, y]) => [a, (y / high) * (top - foot) * 0.6]);
+        const i = h.along.findIndex((v) => v >= foot - 0.1),
+          [p, q] = [h.path[i], h.path[i + 3]],
+          l = Math.hypot(q[0] - p[0], q[1] - p[1]);
+        // where one step of the ball ends is what the old mistake depended on, so start from many places
+        for (let k = 0; k < 12; k++) {
+          const b = newBall(h);
+          Object.assign(b, {
+            x: p[0] + ((q[0] - p[0]) / l) * k * 0.002,
+            z: p[1] + ((q[1] - p[1]) / l) * k * 0.002,
+            y: 0,
+          });
+          b.top = 5.1;
+          putt(b, (q[0] - p[0]) / l, (q[1] - p[1]) / l, 1);
+          let far = 0;
+          for (let t = 0; b.moving; t += 1 / 60) {
+            roll(h, b, 1 / 60, t);
+            far = Math.max(far, field(h, h.s, b.x, b.z));
+          }
+          assert.ok(b.in || far > foot + 0.25, `${room.name}: bounced off the ramp at ${far.toFixed(2)} m`);
+        }
+      }
+  assert.ok(climbs > 3);
+});
+test('a ball leaning on a rail in the meadow comes to rest', () => {
+  let putts = 0;
+  for (const room of ROOMS) {
+    const m = new RoomMap();
+    mapRoom(m, copyRoom(room));
+    for (const h of designCourse(m, 5, 6).holes.filter((q) => [...q.surf].includes(3)))
+      for (let a = 0; a < 24; a++)
+        for (const p of [0.35, 0.75]) {
+          const b = newBall(h);
+          putt(b, Math.cos((a * Math.PI) / 12), Math.sin((a * Math.PI) / 12), p);
+          for (let t = 0; b.moving; t += 1 / 60) roll(h, b, 1 / 60, t);
+          putts++;
+          assert.ok(b.age < 13, `${room.name} ${h.name}: still going after ${b.age.toFixed(0)} seconds`);
+        }
+  }
+  assert.ok(putts > 100);
+});

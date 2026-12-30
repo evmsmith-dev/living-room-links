@@ -1248,15 +1248,12 @@ export function buildHole(R, c, used, rand, L = LEVELS[1]) {
   hole.hidden = !!c.hidden;
   hole.tint = inked ? NAMES[hole.themeName] : '';
   [hole.name, hole.why] = {
-    open: ['The Long Straight', `This is the longest clear floor in the room: ${total.toFixed(1)} m.`],
+    open: ['The Long Straight', `A straight run of ${total.toFixed(1)} m along clear floor.`],
     squeeze: ['The Squeeze', `Two pieces of furniture leave a gap about ${cm(c.tight * 2)} wide here.`],
     rug: ['The Rug', `The ${NAMES[THEMES[hole.rug ?? theme]]} patch of floor changed the course.`],
     around: ['The Long Way Round', `The course bends around the ${size}.`],
     drop: ['The Drop', `You tee off from the top of the ${size}.`],
-    stairs: [
-      'The Staircase',
-      `You tee off ${stairs?.steps} steps up your stairs. Stay on the floor to putt, there’s no need to climb.`,
-    ],
+    stairs: ['The Staircase', `You tee off ${stairs?.steps} steps up the stairs.`],
     edge: ['The Wall Run', `The course runs along the ${size}.`],
     jump: [
       { hop: 'The Book Jump', jump: 'The Box Jump', leap: 'The Big Jump' }[feature],
@@ -1272,15 +1269,15 @@ export function buildHole(R, c, used, rand, L = LEVELS[1]) {
     island: ['The Island', `The ${size} is standing right in the way. Go around it, or bounce off it.`],
     gauntlet: [
       'The Obstacle Course',
-      `${['', '', 'Two', 'Three', 'Four', 'Five', 'Six'][c.loose] || 'Lots of'} things from your room are in the way.`,
+      `${['', '', 'Two', 'Three', 'Four', 'Five', 'Six'][c.loose] || 'Lots of'} things from the room are in the way.`,
     ],
-    tower: ['The Foot of the Tower', `The cup is beneath something about ${cm(c.tower)} tall.`],
-    corner: ['The Tight Corner', 'The cup is tucked into the most boxed-in spot in the room.'],
-    tour: ['The Grand Tour', `This is the longest walk in the room: ${total.toFixed(1)} m.`],
+    tower: ['The Foot of the Tower', `The cup is at the foot of something about ${cm(c.tower)} tall.`],
+    corner: ['The Tight Corner', 'The cup is tucked into a boxed-in spot.'],
+    tour: ['The Grand Tour', `A long walk across the room: ${total.toFixed(1)} m from tee to cup.`],
     spare: [
       SPARE[hole.feature],
       c.again
-        ? 'Same floor, new challenge. Scan more of the room for more variety.'
+        ? 'Same floor, new challenge.'
         : `This uses ${total.toFixed(1)} m of floor no other hole plays the same way.`,
     ],
   }[kind];

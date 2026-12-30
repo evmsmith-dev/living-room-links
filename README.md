@@ -6,7 +6,7 @@ Augmented reality mini golf that turns any room into a course. It maps your floo
 
 | In your room                                            | On the course                                                                   |
 | ------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| The longest clear floor                                 | A long straight with a windmill                                                 |
+| A long stretch of clear floor                           | A long straight                                                                 |
 | A gap between two things                                | A gate in the gap                                                               |
 | Something to go around                                  | A course that bends around it                                                   |
 | A coffee table or other low top                         | A tee on top, with a drop to the floor                                          |
@@ -17,13 +17,13 @@ Augmented reality mini golf that turns any room into a course. It maps your floo
 | A staircase                                             | A tee a few steps up, so the ball tumbles down to the floor                     |
 | Two or more loose things, such as toys, books and boxes | An obstacle course that threads between them, as the last hole                  |
 | A rug                                                   | A different surface where the rug is                                            |
-| The side of a sofa or wall                              | A run beside it, guarded by a robot vacuum                                      |
-| Something tall                                          | A cup at its foot, with a fan blowing across the course                         |
-| The most boxed-in corner                                | A tucked-away cup guarded by a spinning arm                                     |
-| The longest walk                                        | A long hole with speed arrows                                                   |
+| The side of a couch or wall                             | A run beside it                                                                 |
+| Something tall                                          | A cup at its foot                                                               |
+| A boxed-in corner                                       | A tucked-away cup                                                               |
+| A long walk through the room                            | A long hole from one end to the other                                           |
 | Turning the lights off                                  | Everything glows, and fireflies show the way to the cup                         |
 
-Colours nearby pick the surface. Brown makes slow sand, red makes fast lava, blue makes a river that flows to the cup, green makes a bumpy meadow, dark makes space where the cup pulls the ball in, and pale makes slippery ice.
+Colors nearby pick the surface. Brown makes slow sand, red makes fast lava, blue makes a river that flows to the cup, green makes a bumpy meadow, dark makes space where the cup pulls the ball in, and pale makes slippery ice.
 
 Did the scan miss something, such as a single thin book? Tap it on the screen while scanning and the course will use it.
 
@@ -83,9 +83,9 @@ Names are never stored. They're gone when the game is closed.
 
 ## Privacy
 
-No accounts, ads, analytics or outside services. The camera picture is shrunk to a few pixels on the phone to read colours, then thrown away. Nothing is sent anywhere.
+No accounts, ads, analytics or outside services. The camera picture is shrunk to a few pixels on the phone to read colors, then thrown away. Nothing is sent anywhere.
 
-The phone remembers a few choices, such as the number of holes, plus an unfinished solo round and your best scores. **Something's wrong** saves a problem report on the phone: the heights and average colours of 6 cm squares, the course, and what you said went wrong. It has no photos and no players' names. It leaves the phone only if you share it, and you can delete it from the start screen.
+The phone remembers a few choices, such as the number of holes, plus an unfinished solo round and your best scores. **Something's wrong** saves a problem report on the phone: the heights and average colors of 6 cm squares, the course, and what you said went wrong. It has no photos and no players' names. It leaves the phone only if you share it, and you can delete it from the start screen.
 
 To replay a report: `npm run report -- living-room-links-report.txt`
 
@@ -110,15 +110,15 @@ Every change to `main` runs the tests. The site updates only if they pass. In th
 
 ## Files
 
-- `js/room-map.js`: the map of floor, furniture, heights and colours
+- `js/room-map.js`: the map of floor, furniture, heights and colors
 - `js/course.js`: designs the holes from that map
 - `js/objects.js`: picks out books, boxes and footstools
-- `js/stairs.js`: recognises a staircase
+- `js/stairs.js`: recognizes a staircase
 - `js/found.js`: names what was scanned, and applies corrections
 - `js/builder.js`: runs the designer on a second thread
 - `js/report.js`: packs and opens problem reports
 - `js/physics.js`: how the ball rolls, bounces and drops
-- `js/ar.js`: depth, light, colour and floor tracking
+- `js/ar.js`: depth, light, color and floor tracking
 - `js/rooms.js`: the Play anywhere rooms
 - `js/daily.js`: picks the daily course, and remembers the day's score
 - `js/world.js`: everything drawn in 3D
@@ -128,5 +128,5 @@ Every change to `main` runs the tests. The site updates only if they pass. In th
 - `js/round.js`: remembers an unfinished round and best scores
 - `js/party.js`: turn order, scores and prizes for a party
 - `js/main.js`: the flow of a game
-- `js/vendor/three.js`: three.js 0.186.1, MIT licence
+- `js/vendor/three.js`: three.js 0.186.1, MIT license
 - `fonts/`: Bowlby One and Karla, both under the SIL Open Font License

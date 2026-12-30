@@ -1171,3 +1171,47 @@ test('from every tee, the cup is in view or a flag points to it', async ({ page 
     await page.locator('#next').click();
   }
 });
+
+test('small things: a clean first picture, new holes after a redesign, and markers off the ball', async ({ page }) => {
+  test.setTimeout(200_000);
+  const wrong = [];
+  page.on('console', (m) => /GL_INVALID/.test(m.text()) && wrong.push(m.text()));
+  await page.goto('/');
+  await setup(page, '6 holes');
+  await room(page, 'Kitchen');
+  await expect(page.locator('#play')).toBeVisible({ timeout: 40_000 });
+  expect(wrong).toEqual([]);
+  // sideways, nothing sits on the ball
+  await page.setViewportSize({ width: 780, height: 360 });
+  await page.waitForTimeout(2500);
+  const apart = await page.evaluate(() => {
+    const { W } = window.lab,
+      v = W.ballMesh.position.clone().project(W.camera),
+      at = [((v.x + 1) / 2) * innerWidth, ((1 - v.y) / 2) * innerHeight],
+      el = document.getElementById('goal'),
+      r = el.getBoundingClientRect();
+    return el.hidden ? 999 : Math.hypot(r.x + r.width / 2 - at[0], r.y + r.height / 2 - at[1]);
+  });
+  expect(apart).toBeGreaterThan(34);
+  await page.setViewportSize({ width: 412, height: 860 });
+  // play two holes, then have the rest designed again from a different start
+  for (let k = 0; k < 2; k++) {
+    await page.waitForFunction(() => window.lab.S.phase === 'aim');
+    await page.evaluate(() => document.getElementById('skip').onclick());
+    await page.locator('#next').click();
+    await expect(page.locator('#holeNo')).toHaveText(String(k + 2));
+  }
+  const repeats = await page.evaluate(async () => {
+    const { S } = window.lab;
+    let n = 0;
+    for (let s = 1; s <= 4; s++) {
+      S.seed = s * 41;
+      await window.lab.redesign();
+      const had = S.scores.map((q) => q.name);
+      n += S.holes.slice(had.length).filter((h) => had.includes(h.name)).length;
+      if (S.holes.some((h, i) => h.number !== i + 1)) n += 100;
+    }
+    return n;
+  });
+  expect(repeats).toBe(0);
+});

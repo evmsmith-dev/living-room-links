@@ -432,6 +432,19 @@ function step(h, b, t) {
       }
     }
     const push = Math.hypot(ax, az);
+    // Held against a rail by a slope, a ball never quite loses its push. If it has gone nowhere for half a second, it's
+    // at rest, whatever is pushing it.
+    if (!b.still || b.age < b.still.age || riding) b.still = { x: b.x, z: b.z, age: b.age };
+    else if (b.age - b.still.age > 0.5) {
+      if (v < 0.05 && Math.hypot(b.x - b.still.x, b.z - b.still.z) < 0.004) {
+        b.vx = b.vz = 0;
+        b.still = null;
+        settle(h, b);
+        b.moving = false;
+        return;
+      }
+      b.still = { x: b.x, z: b.z, age: b.age };
+    }
     if (!riding && v < 0.035 && push <= slow) {
       b.vx = b.vz = 0;
       settle(h, b);
@@ -449,8 +462,17 @@ function step(h, b, t) {
     // The upright end of a jump is a wall to a ball coming back the other way
     const g = slope((x, z) => field(h, h.s, x, z), b.x, b.z, 0.03),
       l = Math.hypot(...g) || 1,
-      way = b.vx * g[0] + b.vz * g[1] < 0 ? -1 : 1;
-    if (liftAt(h.lift, field(h, h.s, b.x, b.z) + way * BALL) - y > 0.025) {
+      way = b.vx * g[0] + b.vz * g[1] < 0 ? -1 : 1,
+      s = field(h, h.s, b.x, b.z),
+      was = field(h, h.s, b.x - b.vx * STEP, b.z - b.vz * STEP);
+    // Only a truly upright face counts. A fast ball rises a lot in one step on a steep ramp, and that's no wall.
+    const face = h.lift.some(([a, high], k) => {
+      const next = h.lift[k + 1];
+      if (!next || next[0] - a > 1e-4) return false;
+      const [low, top] = way > 0 ? [high, next[1]] : [next[1], high];
+      return top > low && top - y > 0.025 && (s + way * BALL - a) * way > 0 && (was - way * 0.002 - a) * way <= 0;
+    });
+    if (face) {
       b.x -= b.vx * STEP;
       b.z -= b.vz * STEP;
       bounce(b, (-way * g[0]) / l, (-way * g[1]) / l, 0.001, 0.5);

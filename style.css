@@ -110,6 +110,10 @@ button:focus-visible {
   color: var(--ink);
   box-shadow: 0 3px 0 #14205033;
 }
+/* on a pale sheet, so it still looks like a button */
+.sheet .plain {
+  background: #dfe5f7;
+}
 
 svg {
   width: 24px;

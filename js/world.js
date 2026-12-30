@@ -31,7 +31,7 @@ sun.position.set(1.6, 4.6, 1.2);
 root.add(sky, sun, sun.target);
 // Shadows cost as much to draw as the course itself. While the ball rests, a few a second are plenty.
 renderer.shadowMap.autoUpdate = false;
-let since = 0;
+let since = 9; // the very first picture needs them
 export function shadows(moving) {
   if (!moving && ++since < 5) return;
   since = 0;
