@@ -327,11 +327,35 @@ test('AR: scan a room, play in it, turn the lights off, move a table', async ({ 
       d = window.lab.W.ballMesh
         .getWorldPosition(new THREE.Vector3())
         .applyMatrix4(window.phone.roomToWorld.clone().invert());
-    window.phone.stand(0, 0, -d.x * 3, -d.z * 3, 1.4);
+    window.phone.stand(d.x + 1.5, d.z, d.x + 4, d.z, 1.4);
     await new Promise((r) => setTimeout(r, 600));
     return !document.getElementById('find').hidden;
   });
   expect(away).toBe(true);
+  // it says how far there is to walk
+  await expect(page.locator('#findWhat')).toHaveText(/Tee|Ball/);
+  await expect(page.locator('#findFar')).toHaveText(/^1\.[3-7] m$/);
+  // If the phone's sense of height slips during play, the course settles back onto the floor
+  const height = () => page.evaluate(() => window.lab.W.root.position.y);
+  const was = await height();
+  await page.evaluate(() => window.phone.slip(0.12));
+  for (let k = 0; k < 40 && Math.abs((await height()) - was - 0.12) > 0.03; k++) {
+    // look at one stretch of bare floor after another
+    await page.evaluate((n) => {
+      const { map } = window.lab,
+        { THREE } = window.phone,
+        bare = [];
+      for (let x = -2.4; x < 2.4; x += 0.12)
+        for (let z = -2.4; z < 2.4; z += 0.12) if (map.known(x, z)) bare.push([x, z]);
+      const [x, z] = bare[(n * 37) % bare.length],
+        at = window.lab.W.root
+          .localToWorld(new THREE.Vector3(x, 0, z))
+          .applyMatrix4(window.phone.roomToWorld.clone().invert());
+      window.phone.stand(at.x + 0.3, at.z + 0.3, at.x, at.z, 0);
+    }, k);
+    await page.waitForTimeout(500);
+  }
+  expect(Math.abs((await height()) - was - 0.12)).toBeLessThan(0.035);
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/ar-find.png` });
 
   // Lights off, lights on
@@ -564,6 +588,15 @@ test('while scanning, arrows and a hole count show what is still missing', async
     await page.waitForTimeout(1500);
   }
   await expect.poll(() => page.evaluate(() => window.lab.S.gaps.length), { timeout: 20_000 }).toBeGreaterThan(0);
+  // when the phone's sense of height slips, the floor follows, and bare floor doesn't turn into a platform
+  const level = () => page.evaluate(() => [window.lab.W.root.position.y, window.lab.map.clearArea()]);
+  await page.waitForTimeout(1500);
+  const [y0, floor0] = await level();
+  await page.evaluate(() => window.phone.slip(0.14));
+  await expect.poll(async () => Math.abs((await level())[0] - y0 - 0.14), { timeout: 15_000 }).toBeLessThan(0.04);
+  await page.waitForTimeout(1500);
+  expect((await level())[1]).toBeGreaterThan(floor0 * 0.93);
+  expect(await page.evaluate(() => window.lab.S.eyes.sense.slips)).toBeGreaterThan(0);
   // a long walk moves the map along, and what's on it stays put in the room
   const spots = () =>
     page.evaluate(() => {

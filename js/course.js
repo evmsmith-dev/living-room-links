@@ -238,6 +238,12 @@ function level(R) {
 }
 const TOP = 0.95; // the highest top to tee off from
 // least is how tall a top must be: a drop needs some height, but putting up onto a low footstool is fun too
+// Steps look like flat tops, but they're for the staircase hole. No ramp goes up them, and nothing else tees off there.
+function onSteps(R, p) {
+  if (!R.stairs) return false;
+  const [t, side] = onStairs(R.stairs, ...p);
+  return t > -0.5 && t < 3.5 && Math.abs(side) < R.stairs.half + 0.25;
+}
 function decks(R, least = 0.18) {
   const flat = new Uint8Array(N * N),
     no = solid(R),
@@ -267,7 +273,7 @@ function decks(R, least = 0.18) {
       const tee = cells.reduce((a, b) => (inside[b] > inside[a] ? b : a));
       return { h, inside, tee: centre(tee), room: inside[tee], id: R.things.id[tee] };
     })
-    .filter((d) => d.room > 0.15);
+    .filter((d) => d.room > 0.15 && !onSteps(R, d.tee));
 }
 // A couch seat the sensor has blurred into a slope: still a big enough area at seat height to land on
 function seats(R) {
@@ -292,7 +298,7 @@ function seats(R) {
         blurry: true,
       };
     })
-    .filter((d) => d.room > 0.12);
+    .filter((d) => d.room > 0.12 && !onSteps(R, d.tee));
 }
 function dropHoles(R, rand) {
   const out = [];
@@ -596,7 +602,8 @@ function stairHole(R, rand) {
   // small gaps there as floor. Anything really standing there would have been seen.
   const near = R.free.slice();
   for (let i = 0; i < N * N; i++) {
-    if (near[i] || R.thing[i]) continue;
+    // or was read as bare floor again and again, whatever else the phone thought it saw there
+    if (near[i] || (R.thing[i] && !(R.map.avgN[i] >= 8 && Math.abs(R.map.avg[i]) < 0.06))) continue;
     const [t, side] = onStairs(s, ...centre(i));
     if (t > -1.3 && t < 0 && Math.abs(side) < s.half + 0.35) near[i] = 1;
   }
@@ -790,6 +797,7 @@ export function designCourse(map, seed = 1, want = 6, level = 1, say = () => {})
   };
   say('Looking for jumps and climbs…');
   // First whatever the player asked for
+  R.stairs = stairsIn(R);
   for (const w of R.map.wants) {
     if (picked.length >= want) break;
     const c = wishFor(R, w.cells, rand, picked);

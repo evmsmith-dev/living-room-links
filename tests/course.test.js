@@ -5,6 +5,7 @@ import { RoomMap, CELL, N, themeOf, THEMES, sample, at, centre } from '../js/roo
 import { designCourse, usesOf, stairsReady, wishFor, field, seeded, BALL } from '../js/course.js';
 import { nameThings, stairsIn } from '../js/found.js';
 import { pack, unpack } from '../js/report.js';
+import { onStairs } from '../js/stairs.js';
 import { ROOMS, copyRoom, mapRoom } from '../js/rooms.js';
 import { newBall, yoyoAt, drawersAt, putt, roll, wake, armAt, rollAll, rescue, rattle } from '../js/physics.js';
 
@@ -1198,4 +1199,60 @@ test('a ball leaning on a rail in the meadow comes to rest', () => {
         }
   }
   assert.ok(putts > 100);
+});
+
+test('floor read a little too high for a moment is still floor, and a real low platform is not', () => {
+  // a wide patch in the middle, seen as floor at first and then as something else
+  const patch = (then) => {
+    const r = seeded(5),
+      m = blocks([]);
+    for (let k = 0; k < 9; k++)
+      for (let z = -0.7; z < 0.7; z += 0.03)
+        for (let x = -0.7; x < 0.7; x += 0.03) m.add(x, then + (r() - 0.5) * 0.1, z, [120, 90, 70], 0.02);
+    return m;
+  };
+  const taken = (m) => {
+    const R = m.read();
+    let n = 0;
+    for (let z = -0.6; z < 0.6; z += 0.06) for (let x = -0.6; x < 0.6; x += 0.06) n += R.thing[at(x, z)];
+    return n / 400;
+  };
+  assert.ok(patch(0.13).isThing(at(0, 0)), 'the raw readings do call it a thing');
+  assert.ok(taken(patch(0.13)) < 0.05, 'slipped floor');
+  assert.ok(taken(patch(0.3)) > 0.9, 'a platform');
+  // unless the player says it's something
+  const m = patch(0.13);
+  m.fixes.push({ x: 0, z: 0, kind: 'cushion', cells: [at(0, 0), at(0.06, 0)], flat: false });
+  assert.ok(taken(m) > 0.9, 'named by the player');
+});
+test('a slip in height is noticed only when well-known floor agrees', () => {
+  const m = blocks([]);
+  for (let k = 0; k < 2; k++) for (let i = 0; i < N * N; i++) if (m.isFloor(i)) m.floor[i] = 12;
+  const r = seeded(2),
+    look = (y, from = -1) =>
+      Array.from({ length: 300 }, () => [from + r() * 1.5, y + (r() - 0.5) * 0.04, r() * 1.5 - 0.7]);
+  assert.equal(m.slip(look(0)), 0);
+  assert.ok(Math.abs(m.slip(look(0.13)) - 0.13) < 0.02);
+  assert.ok(Math.abs(m.slip(look(-0.1)) + 0.1) < 0.02);
+  assert.equal(m.slip(look(0.13, 3)), 0, 'nothing known there');
+  assert.equal(m.slip([...look(0).slice(0, 150), ...look(0.2).slice(0, 150)]), 0, 'a box put down on the floor');
+});
+test('no ramp goes up the stairs, and no other hole tees off from them', () => {
+  let n = 0;
+  for (const room of ROOMS) {
+    const m = new RoomMap();
+    mapRoom(m, copyRoom(room));
+    for (let s = 1; s <= 6; s++) {
+      const { holes, R } = designCourse(m, s, 9);
+      if (!R.stairs) break;
+      for (const h of holes) {
+        const spot = h.kind === 'climb' ? h.cup : h.kind === 'drop' ? h.tee : null;
+        if (!spot) continue;
+        const [t, side] = onStairs(R.stairs, ...spot);
+        assert.ok(t < -0.3 || t > 3 || Math.abs(side) > R.stairs.half, `${room.name}: ${h.name}`);
+      }
+      n++;
+    }
+  }
+  assert.ok(n >= 6);
 });

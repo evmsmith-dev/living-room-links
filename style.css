@@ -793,6 +793,18 @@ h3 {
   font-size: 15px;
   pointer-events: none;
 }
+#find span {
+  display: grid;
+  justify-items: center;
+  line-height: 1.15;
+}
+#find small {
+  font-size: 13px;
+  font-weight: 600;
+}
+#find small:empty {
+  display: none;
+}
 #find i,
 #goal i {
   position: absolute;

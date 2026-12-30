@@ -31,6 +31,11 @@ export async function pretendPhone() {
   const phone = { light: 1, room: copyRoom(ROOMS[0]), look: null };
   phone.changeRoom = () => mapRoom(real, phone.room);
   phone.changeRoom();
+  // The phone's sense of height goes wrong by this much
+  phone.slip = (y) => {
+    roomToWorld.elements[13] += y;
+    worldToRoom.copy(roomToWorld).invert();
+  };
   // The pretend room sits 1.45 m below where AR started, turned a little, so nothing lines up by luck
   const roomToWorld = new THREE.Matrix4().makeRotationY(0.7).setPosition(0.3, -1.45, -0.4),
     worldToRoom = roomToWorld.clone().invert();

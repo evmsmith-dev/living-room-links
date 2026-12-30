@@ -250,6 +250,24 @@ export class RoomMap {
     if (this.stairs) this.stairs = { ...this.stairs, foot: spot(this.stairs.foot) };
   }
   // y is metres above the floor. slack grows with distance, because depth gets less exact.
+  // Bare floor that has been seen many times
+  known(x, z) {
+    const i = at(x, z);
+    return i >= 0 && this.floor[i] >= 8 && this.thing[i] < 1;
+  }
+  // Given what one look at the room saw, says how far off its heights are: floor that's already well known should still
+  // be at floor level. Gives 0 when there's too little to go by, or when it doesn't agree.
+  slip(points) {
+    const off = [];
+    for (const [x, y, z] of points) {
+      if (Math.abs(y) > 0.35) continue;
+      if (this.known(x, z)) off.push(y);
+    }
+    if (off.length < 60) return 0;
+    off.sort((a, b) => a - b);
+    const mid = off[off.length >> 1];
+    return Math.abs(mid) > 0.04 && off.filter((y) => Math.abs(y - mid) < 0.035).length > off.length * 0.65 ? mid : 0;
+  }
   add(x, y, z, rgb, slack = 0) {
     const i = at(x, z);
     if (i < 0) return;
@@ -291,6 +309,35 @@ export class RoomMap {
     for (let i = 0; i < N * N; i++) if (this.isFloor(i)) n++;
     return n * CELL * CELL;
   }
+  // A phone's sense of height can slip for a moment, and then a wide patch of bare floor is read some centimetres too
+  // high, like a low platform. A real thing that low is never so wide, and wasn't also read close to the floor over and
+  // over. Gives the squares of such patches.
+  slipped(thing) {
+    const like = new Uint8Array(N * N),
+      wide = new Uint8Array(N * N);
+    for (let i = 0; i < N * N; i++)
+      if (thing[i] && this.avgN[i] >= 4 && this.avg[i] > 0.03 && this.tall[i] < 0.34) like[i] = 1;
+    const count = (m, i, r) => {
+      let n = 0;
+      for (let a = -r; a <= r; a++) for (let b = -r; b <= r; b++) n += m[i + a * N + b] || 0;
+      return n;
+    };
+    // the readings are patchy, so go by what most of the squares around say
+    for (let i = 2 * N + 2; i < N * N - 2 * N - 2; i++)
+      if (thing[i] && this.tall[i] < 0.4 && count(like, i, 2) >= 8) wide[i] = 1;
+    const named = (cells) =>
+      this.fixes.some((f) => !GONE.includes(f.kind) && f.cells.some((i) => cells.has(i))) ||
+      this.wants.some((f) => f.cells.some((i) => cells.has(i)));
+    return groups(wide)
+      .list.filter((c) => c.length * CELL * CELL > 1 && !named(new Set(c)))
+      .flatMap((c) => {
+        const all = new Set(c);
+        for (const i of c)
+          for (const j of [i - 1, i + 1, i - N, i + N, i - N - 1, i - N + 1, i + N - 1, i + N + 1])
+            if (thing[j] && this.tall[j] < 0.34) all.add(j);
+        return [...all];
+      });
+  }
   // Tidies the raw points into the layers the course designer reads
   read() {
     const n = N * N,
@@ -311,6 +358,10 @@ export class RoomMap {
           free[i] = 1;
         } else if (!f[i] && !t[i] && around(f, i) >= 5) free[i] = 1;
       }
+    }
+    for (const i of this.slipped(thing)) {
+      thing[i] = 0;
+      free[i] = 1;
     }
     const tall = this.tall.slice();
     const low = lowThings(this, free, thing);

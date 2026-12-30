@@ -77,13 +77,17 @@ export async function startAR(overlay, onEnd) {
   };
   // The phone can move its idea of where zero is. Shift the course to match, so it stays on the same floor.
   space.addEventListener?.('reset', (e) => {
-    if (!e.transform || anchor) return;
+    // a pinned course follows its pin, as long as the phone can still tell where that is
+    if (!e.transform || pinned) return;
     root.updateMatrix();
     root.matrix
       .premultiply(new THREE.Matrix4().fromArray(e.transform.matrix).invert())
       .decompose(root.position, root.quaternion, p);
   });
   let anchor = null,
+    pinned = false,
+    heights = [], // where the floor was seen during play, to notice if the course no longer sits on it
+    settle = 0,
     anchorStart = null,
     rootStart = null,
     ticks = 0,
@@ -160,9 +164,11 @@ export async function startAR(overlay, onEnd) {
     eyes.lost = !pose || pose.emulatedPosition;
     if (!pose) return;
     const view = pose.views[0];
+    pinned = false;
     if (anchor && frame.trackedAnchors?.has(anchor)) {
       const a = frame.getPose(anchor.anchorSpace, space);
       if (a) {
+        pinned = true;
         m.fromArray(a.transform.matrix);
         if (!anchorStart) {
           anchorStart = m.clone().invert();
@@ -194,6 +200,30 @@ export async function startAR(overlay, onEnd) {
         for (let b = -1.5; b <= 1.5; b++) map.add(p.x + a * 0.06, p.y, p.z + b * 0.06, null, 0.01);
     });
     if (asked && eyes.hit) placeFloor();
+    // During play depth is off, but the one ray that's left still meets the floor. If it keeps finding well-known floor
+    // too high or too low, in more than one place, the phone's sense of height has slipped: ease the course back.
+    if (rest && eyes.floorSet && !eyes.lost) {
+      if (eyes.hit && ticks % 5 === 0) {
+        p.setFromMatrixPosition(eyes.hit.matrix).applyMatrix4(toRoom);
+        if (map.known(p.x, p.z) && Math.abs(p.y) < 0.35) heights.push([p.x, p.y, p.z]);
+        if (heights.length >= 24) {
+          const mid = heights.map((q) => q[1]).sort((a, b) => a - b)[12],
+            agree = heights.filter((q) => Math.abs(q[1] - mid) < 0.03).length,
+            places = new Set(heights.map((q) => `${Math.round(q[0] / 0.2)},${Math.round(q[2] / 0.2)}`)).size;
+          if (Math.abs(mid) > 0.045 && agree >= 18 && places >= 4) {
+            settle = mid;
+            eyes.sense.settled = (eyes.sense.settled || 0) + 1;
+          }
+          heights = [];
+        }
+      }
+      if (settle) {
+        const by = Math.sign(settle) * Math.min(Math.abs(settle), 0.006);
+        settle = Math.abs(settle - by) < 1e-4 ? 0 : settle - by;
+        if (anchor && rootStart) rootStart.elements[13] += by;
+        if (!pinned) root.position.y += by;
+      }
+    } else heights = [];
     if (probe && ticks % 12 === 0) {
       const l = frame.getLightEstimate(probe),
         s = l?.sphericalHarmonicsCoefficients;
@@ -214,7 +244,8 @@ export async function startAR(overlay, onEnd) {
     const fresh = pixels && ticks % 12 === 0,
       inv = new THREE.Matrix4().fromArray(view.projectionMatrix).invert(),
       world = new THREE.Matrix4().fromArray(view.transform.matrix),
-      near = [];
+      near = [],
+      looked = [];
     eyes.colour ||= !!pixels;
     for (let j = 0; j < H; j++)
       for (let i = 0; i < W; i++) {
@@ -236,8 +267,16 @@ export async function startAR(overlay, onEnd) {
           const k = (Math.floor((1 - v) * H) * W + Math.floor(u * W)) * 4;
           rgb = [pixels[k], pixels[k + 1], pixels[k + 2]];
         }
-        map.add(p.x, p.y, p.z, rgb, d * 0.012);
+        looked.push([p.x, p.y, p.z, rgb, d * 0.012]);
       }
+    // The phone's sense of height can slip. Then move the floor to match, and leave this look off the map, or bare floor
+    // would turn into a platform.
+    const slip = map.slip(looked);
+    if (slip) {
+      eyes.sense.slips = (eyes.sense.slips || 0) + 1;
+      if (rootStart) rootStart.elements[13] += slip * 0.6;
+      else root.position.y += slip * 0.6;
+    } else for (const q of looked) map.add(...q);
     if (seen > 60) {
       lastGood = now;
       misses = 0;
@@ -271,7 +310,7 @@ export async function startAR(overlay, onEnd) {
       }
     }
     // Nudge the floor to where most of the measurements say it is
-    if (near.length > 120) {
+    if (!slip && near.length > 120) {
       near.sort((a, b) => a - b);
       const off = near[near.length >> 1] * 0.08;
       if (rootStart) rootStart.elements[13] += off;

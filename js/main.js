@@ -552,7 +552,10 @@ function welcome() {
   const h = S.holes[S.at];
   banner(`Hole ${S.at + 1}`, h.name, `Par ${h.par}`);
   tip(
-    (S.at === 0 && S.holes.length < S.count ? `There’s room for ${S.holes.length} different holes here. ` : '') +
+    (S.eyes && S.at > 0 && Math.hypot(h.tee[0] - S.holes[S.at - 1].cup[0], h.tee[1] - S.holes[S.at - 1].cup[1]) > 1
+      ? 'This hole starts in another part of the room. Follow the marker to the tee. '
+      : '') +
+      (S.at === 0 && S.holes.length < S.count ? `There’s room for ${S.holes.length} different holes here. ` : '') +
       h.why +
       // advice that only makes sense in the player's own room
       (S.eyes && h.kind === 'stairs' ? ' Stay on the floor to putt, there’s no need to climb.' : '') +
@@ -2310,7 +2313,14 @@ function pointTo(id, thing, top) {
   el.style.transform = `translate(${w / 2 + Math.cos(a) * k}px, ${h / 2 + Math.sin(a) * k}px)`;
   el.style.setProperty('--turn', `${a}rad`);
 }
-const cupAt = new THREE.Vector3();
+const cupAt = new THREE.Vector3(),
+  stood = new THREE.Vector3();
+// How far the player has to walk to the ball
+function walk() {
+  stood.setFromMatrixPosition(eyeCam().matrixWorld);
+  W.root.worldToLocal(stood);
+  return Math.hypot(stood.x - W.ballMesh.position.x, stood.z - W.ballMesh.position.z);
+}
 const frameOf = (b, t) => ({ t, x: b.x, y: b.y, z: b.z, in: b.in, over: b.over, tube: b.tube });
 export function tick(ms, frame) {
   watchBack();
@@ -2451,6 +2461,12 @@ export function tick(ms, frame) {
   $('lost').hidden = !(S.lostAt && t - S.lostAt > 0.7);
   const findable = (playing || again) && $('lost').hidden;
   pointTo('find', findable && W.ballMesh.position, 0);
+  if (!$('find').hidden) {
+    // In a real room the next hole can start a good walk away, so say so
+    $('findWhat').textContent = S.eyes && !S.strokes && S.phase === 'aim' ? 'Tee' : 'Ball';
+    const far = S.eyes ? walk() : 0;
+    $('findFar').textContent = far > 0.7 ? `${far < 3 ? far.toFixed(1) : Math.round(far)} m` : '';
+  }
   // the way to the cup, while there's a putt to line up. The ball's own marker comes first.
   const goal = findable && S.phase === 'aim' && !S.aim && $('find').hidden && S.holes[S.at];
   pointTo('goal', goal && cupAt.set(goal.cup[0], W.cupHeight() + 0.1, goal.cup[1]), 60);
