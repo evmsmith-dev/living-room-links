@@ -1590,7 +1590,9 @@ function scanning(t) {
     $('scanGo').disabled = !hit;
     $('scanTip').textContent = hit
       ? 'Put the yellow ring on the bare floor, not a rug or a table.'
-      : 'Point the phone at the floor and move it slowly from side to side.';
+      : S.eyes.deep
+        ? 'The phone can’t judge this floor yet. Move it slowly from side to side, over lines or marks on the floor.'
+        : 'Point the phone at the floor and move it slowly from side to side.';
     return;
   }
   W.reticle.visible = false;

@@ -1,6 +1,7 @@
 // Senses the real room through WebXR: where the floor is, what stands on it, its colours and its light.
 import { THREE, renderer, root, reticle } from './world.js';
 import { CELL } from './room-map.js';
+import { REACH, STEP, about, count, mainLevel } from './level.js';
 
 const W = 44,
   H = 33; // how many places to measure in each depth picture
@@ -71,6 +72,7 @@ export async function startAR(overlay, onEnd) {
     base: 0,
     night: false,
     floorSet: false,
+    deep: false, // the phone says the floor is further down than it can be
     waking: false, // back from a round, and nothing new has been measured yet
     blind: false, // scanning, but the depth sensor has gone quiet
     // for problem reports: how often depth was asked for, came, and had enough in it, and how often it was restarted
@@ -118,11 +120,34 @@ export async function startAR(overlay, onEnd) {
 
   // The floor is set during the next camera frame, because anchors can only be made then
   let asked = false,
-    levels = new Map(); // how much of what we see lies at each height
+    levels = new Map(), // how much of what we see lies at each height
+    recent = new Map(), // the same, but forgetting what was seen a while ago
+    higher = { n: null, times: 0 }, // a floor that seems to be above the one that was set
+    underAt = 0,
+    under = null; // how far below the phone its depth sensor sees a floor, before one is set
+  // Pins the course to a spot in the real room
+  const pinTo = (made) => {
+    anchor = null;
+    pinned = false;
+    made
+      ?.then((a) => {
+        anchor = a;
+        anchorStart = null;
+      })
+      .catch(() => {});
+  };
+  const pinAt = (frame, y) => {
+    try {
+      const { x, z } = root.position;
+      pinTo(frame.createAnchor?.(new XRRigidTransform({ x, y, z }), space));
+    } catch {} // some phones can't, and the course then stays where it was put
+  };
   eyes.setFloor = () => (asked = !!eyes.hit);
-  const placeFloor = () => {
+  const placeFloor = (frame, eye) => {
     asked = false;
     levels = new Map();
+    recent = new Map();
+    higher = { n: null, times: 0 };
     const look = new THREE.Vector3();
     renderer.xr.getCamera().getWorldDirection(look);
     root.position.setFromMatrixPosition(eyes.hit.matrix);
@@ -130,14 +155,10 @@ export async function startAR(overlay, onEnd) {
     root.updateMatrixWorld(true);
     eyes.floorSet = true;
     lastGood = performance.now();
+    note(eyes.hit.result ? 'floor' : 'floor by depth', eye - root.position.y);
     // Pin the course to the real floor, so it stays put as the phone learns more about the room
-    const at = eyes.hit.result;
-    at.createAnchor?.()
-      .then((a) => {
-        anchor = a;
-        anchorStart = null;
-      })
-      .catch(() => {});
+    if (eyes.hit.result) pinTo(eyes.hit.result.createAnchor?.());
+    else pinAt(frame, root.position.y);
   };
 
   // Puts the hole on the floor the phone is pointed at, for when the phone has lost its place and the course is somewhere
@@ -164,15 +185,7 @@ export async function startAR(overlay, onEnd) {
     was = null;
     note('brought');
     // pin it again, to where it is now
-    anchor = null;
-    pinned = false;
-    eyes.hit.result
-      .createAnchor?.()
-      .then((a) => {
-        anchor = a;
-        anchorStart = null;
-      })
-      .catch(() => {});
+    pinTo(eyes.hit.result.createAnchor?.());
   };
 
   // rest is true once the course is built, when nothing needs measuring
@@ -239,11 +252,13 @@ export async function startAR(overlay, onEnd) {
         return;
       }
       const mat = new THREE.Matrix4().fromArray(q.transform.matrix);
-      if (!i)
-        eyes.hit =
-          mat.elements[5] > 0.8 && q.transform.position.y < pose.transform.position.y - 0.3
-            ? { result: got, matrix: mat }
-            : null;
+      if (!i) {
+        const down = pose.transform.position.y - q.transform.position.y,
+          flat = mat.elements[5] > 0.8 && down > 0.3;
+        if (flat && down > REACH && !eyes.deep && !eyes.floorSet) note('too deep', down);
+        eyes.deep = flat && down > REACH;
+        eyes.hit = flat && !eyes.deep ? { result: got, matrix: mat } : null;
+      }
       if (!sensing || !eyes.floorSet || misses < 3 || now - lastGood < 1000) return;
       // No depth sensor, or nothing from it: each ray paints a small patch
       eyes.sense.byRay++;
@@ -251,7 +266,27 @@ export async function startAR(overlay, onEnd) {
       for (let a = -1.5; a <= 1.5; a++)
         for (let b = -1.5; b <= 1.5; b++) map.add(p.x + a * 0.06, p.y, p.z + b * 0.06, null, 0.01);
     });
-    if (asked && eyes.hit) placeFloor();
+    if (!eyes.floorSet) {
+      const fresh = ticks % 4 === 0 && floorBelow(frame, view, pose.transform.position.y);
+      // one odd reading in between shouldn't make the button flicker
+      if (fresh) [under, underAt] = [fresh, now];
+      else if (now - underAt > 500) under = null;
+      // Where the middle of the screen meets the floor the depth sensor sees. That's used when the phone has no floor
+      // there, or puts it well below.
+      if (under) {
+        const y = pose.transform.position.y - under;
+        if (!eyes.hit || eyes.hit.matrix.elements[13] < y - 0.2) {
+          const eye = new THREE.Vector3().setFromMatrixPosition(world4.fromArray(view.transform.matrix)),
+            ray = new THREE.Vector3(0, 0, -1).transformDirection(world4);
+          if (ray.y < -0.15)
+            eyes.hit = {
+              result: null,
+              matrix: new THREE.Matrix4().setPosition(eye.addScaledVector(ray, (y - eye.y) / ray.y)),
+            };
+        }
+      }
+    }
+    if (asked && eyes.hit) placeFloor(frame, pose.transform.position.y);
     if (bring && eyes.hit) {
       bringHere(bring);
       bring = null;
@@ -332,8 +367,8 @@ export async function startAR(overlay, onEnd) {
           .applyMatrix4(world)
           .applyMatrix4(toRoom);
         if (Math.abs(p.y) < 0.12) near.push(p.y);
-        const level = Math.max(-40, Math.min(2, Math.round(p.y / 0.05)));
-        levels.set(level, (levels.get(level) || 0) + 1);
+        count(levels, p.y);
+        count(recent, p.y);
         let rgb = null;
         if (fresh) {
           const k = (Math.floor((1 - v) * H) * W + Math.floor(u * W)) * 4;
@@ -357,13 +392,29 @@ export async function startAR(overlay, onEnd) {
     }
     // Set on a step, a rug or a table by mistake? If there is much more floor lower down, use that and start again.
     if (ticks % 40 === 0) {
-      const about = (n) => (levels.get(n - 1) || 0) + (levels.get(n) || 0) + (levels.get(n + 1) || 0);
       let low = 0;
-      for (const n of levels.keys()) if (n < -1 && about(n) > about(low)) low = n;
-      if (low < 0 && about(low) > 1500 && about(low) > about(0) * 1.6) {
-        if (rootStart) rootStart.elements[13] += low * 0.05;
-        root.position.y += low * 0.05;
+      for (const n of levels.keys()) if (n < -1 && about(levels, n) > about(levels, low)) low = n;
+      if (low < 0 && about(levels, low) > 1500 && about(levels, low) > about(levels, 0) * 1.6) {
+        if (rootStart) rootStart.elements[13] += low * STEP;
+        root.position.y += low * STEP;
+        note('lowered', low * STEP);
         levels = new Map();
+        recent = new Map();
+        map.clear();
+        return;
+      }
+      // Or set far too low? Then there's no floor at all where it should be, and nearly everything lies at one height
+      // above it. It has to look that way three times in a row, because a bed seen from close up does so for a moment.
+      const up = about(levels, 0) < 300 ? mainLevel(recent, pose.transform.position.y - root.position.y, 1500) : null;
+      higher = up > 2 ? { n: up, times: Math.abs(up - higher.n) < 2 ? higher.times + 1 : 1 } : { n: null, times: 0 };
+      for (const [n, k] of recent) recent.set(n, k / 2);
+      if (higher.times > 2) {
+        root.position.y += up * STEP;
+        note('raised', up * STEP);
+        pinAt(frame, root.position.y);
+        levels = new Map();
+        recent = new Map();
+        higher = { n: null, times: 0 };
         map.clear();
         return;
       }
@@ -389,6 +440,34 @@ export async function startAR(overlay, onEnd) {
       else root.position.y += off;
     }
   };
+  // Before the floor is set: how far below the phone most of what it sees lies, if the middle of the screen is there too
+  function floorBelow(frame, view, top) {
+    let depth = null;
+    try {
+      depth = frame.getDepthInformation?.(view);
+    } catch {}
+    if (!depth) return null;
+    const inv = new THREE.Matrix4().fromArray(view.projectionMatrix).invert(),
+      world = new THREE.Matrix4().fromArray(view.transform.matrix),
+      seen = new Map(),
+      mid = [];
+    for (let j = 0; j < 15; j++)
+      for (let i = 0; i < 11; i++) {
+        const u = (i + 0.5) / 11,
+          v = (j + 0.5) / 15,
+          d = depth.getDepthInMeters(u, v);
+        if (!(d > 0.3 && d < 3.8)) continue;
+        p.set(u * 2 - 1, 1 - v * 2, 0.5).applyMatrix4(inv);
+        p.multiplyScalar(d / -p.z).applyMatrix4(world);
+        count(seen, p.y - top);
+        if (Math.abs(i - 5) < 2 && Math.abs(j - 7) < 2) mid.push(p.y - top);
+      }
+    const n = mainLevel(seen, 0, 40);
+    if (n === null || mid.length < 5) return null;
+    mid.sort((a, b) => a - b);
+    const y = mid[mid.length >> 1];
+    return Math.abs(y - n * STEP) < 0.1 ? -y : null;
+  }
   function see(l) {
     eyes.light = eyes.light === null ? l : eyes.light + (l - eyes.light) * 0.4;
     if (eyes.light > eyes.base) eyes.base = eyes.light;

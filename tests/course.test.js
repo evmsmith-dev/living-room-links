@@ -1,4 +1,5 @@
 // Designs courses for every practice room and for awkward ones, then checks a simple player can finish them.
+import { count, mainLevel } from '../js/level.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { RoomMap, CELL, N, themeOf, THEMES, sample, at, centre } from '../js/room-map.js';
@@ -1225,6 +1226,20 @@ test('floor read a little too high for a moment is still floor, and a real low p
   m.fixes.push({ x: 0, z: 0, kind: 'cushion', cells: [at(0, 0), at(0.06, 0)], flat: false });
   assert.ok(taken(m) > 0.9, 'named by the player');
 });
+test('the floor is told from what is seen, at a height it could be', () => {
+  const eye = 3.9, // the floor was set 2.6 m too low
+    seen = (list) => {
+      const l = new Map();
+      for (const [y, n] of list) for (let k = 0; k < n; k++) count(l, y + (k % 5) * 0.02 - 0.04);
+      return l;
+    };
+  assert.equal(mainLevel(seen([[2.6, 3000], [3.1, 900], [1, 700]]), eye, 1500), 52); // prettier-ignore
+  assert.equal(mainLevel(seen([[2.6, 900]]), eye, 1500), null, 'too little to go by');
+  assert.equal(mainLevel(seen([[3.7, 9000]]), eye, 1500), null, 'too close to the phone to be a floor');
+  assert.equal(mainLevel(seen([[1.2, 9000]]), eye, 1500), null, 'further down than anyone holds a phone');
+  assert.equal(mainLevel(seen(Array.from({ length: 30 }, (_, i) => [i * 0.12, 400])), eye, 1000), null, 'a wall');
+});
+
 test('a slip in height is noticed only when well-known floor agrees', () => {
   const m = blocks([]);
   for (let k = 0; k < 2; k++) for (let i = 0; i < N * N; i++) if (m.isFloor(i)) m.floor[i] = 12;

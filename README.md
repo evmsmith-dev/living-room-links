@@ -87,7 +87,7 @@ Names are never stored. They're gone when the game is closed.
 
 No accounts, ads, analytics or outside services. The camera picture is shrunk to a few pixels on the phone to read colors, then thrown away. Nothing is sent anywhere.
 
-The phone remembers a few choices, such as the number of holes, plus an unfinished solo round and your best scores. **Something's wrong** saves a problem report on the phone: the heights and average colors of 6 cm squares, the course, when the phone lost its place, and what you said went wrong. It has no photos and no players' names. It leaves the phone only if you share it, and you can delete it from the start screen.
+The phone remembers a few choices, such as the number of holes, plus an unfinished solo round and your best scores. **Something's wrong** saves a problem report on the phone: the heights and average colors of 6 cm squares, the course, how far below the phone the floor was, when the phone lost its place, and what you said went wrong. It has no photos and no players' names. It leaves the phone only if you share it, and you can delete it from the start screen.
 
 To replay a report: `npm run report -- living-room-links-report.txt`
 
@@ -116,6 +116,7 @@ Every change to `main` runs the tests. The site updates only if they pass. In th
 - `js/course.js`: designs the holes from that map
 - `js/objects.js`: picks out books, boxes and footstools
 - `js/stairs.js`: recognizes a staircase
+- `js/level.js`: works out how high the floor is
 - `js/found.js`: names what was scanned, and applies corrections
 - `js/builder.js`: runs the designer on a second thread
 - `js/report.js`: packs and opens problem reports

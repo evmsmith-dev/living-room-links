@@ -99,10 +99,17 @@ export async function pretendPhone() {
       o = new THREE.Vector3().setFromMatrixPosition(w),
       got = cast(o, new THREE.Vector3(src.d.x, src.d.y, src.d.z).normalize().transformDirection(w));
     if (!got || !got.flat) return [];
+    // On some floors the phone sees a surface further down than the real one
+    if (phone.deep)
+      got.point
+        .sub(o)
+        .multiplyScalar(1 + phone.deep / (o.y - got.point.y))
+        .add(o);
     const m = new THREE.Matrix4().setPosition(got.point),
       pose = { transform: { matrix: m.elements, position: got.point } };
     return [{ getPose: () => pose, createAnchor: async () => ((phone.pin = m.clone()), pin) }];
   };
+  F.createAnchor = async (at) => ((phone.pin = new THREE.Matrix4().fromArray(at.matrix)), pin);
   F.getDepthInformation = (view) => {
     const look = parts(view);
     phone.depthReads = (phone.depthReads || 0) + 1;

@@ -1062,6 +1062,39 @@ test('when the depth sensor goes quiet, scanning carries on, says so, and recove
   expect(await page.evaluate(() => window.lab.S.eyes.sense.good)).toBeGreaterThan(0);
 });
 
+test('a floor the phone places too low is found by depth, or put right', async ({ page }) => {
+  test.setTimeout(200_000);
+  const iwer = join(dirname(createRequire(import.meta.url).resolve('iwer/package.json')), 'build/iwer.min.js');
+  await page.addInitScript({ content: readFileSync(iwer, 'utf8') });
+  await page.goto('/');
+  await page.evaluate(pretendPhone);
+  // the phone's surface is far below, as in a showroom with shiny tile, and depth isn't working either
+  await page.evaluate(() => Object.assign(window.phone, { deep: 2.6, blind: true }));
+  await scan(page);
+  await page.evaluate(() => window.phone.stand(-1.6, 1.2, -1.2, 0.4));
+  await expect(page.locator('#scanTip')).toContainText('can’t judge this floor yet', { timeout: 20_000 });
+  await expect(page.locator('#scanGo')).toBeDisabled();
+  // with depth, the ring sits on the real floor
+  const off = (what) =>
+    page.evaluate((k) => {
+      const { W } = window.lab;
+      return Math.abs((k ? W.root : W.reticle).position.y - window.phone.roomToWorld.elements[13]);
+    }, what === 'course');
+  await page.evaluate(() => (window.phone.blind = false));
+  await expect(page.locator('#scanGo')).toBeEnabled({ timeout: 20_000 });
+  expect(await off('ring')).toBeLessThan(0.1);
+  // a surface only a little too low can't be told apart without depth, so it's accepted, and put right later
+  await page.evaluate(() => Object.assign(window.phone, { deep: 0.6, blind: true }));
+  await expect.poll(() => off('ring'), { timeout: 20_000 }).toBeGreaterThan(0.5);
+  await page.getByRole('button', { name: 'This is the floor' }).click();
+  await page.waitForTimeout(1000);
+  expect(await off('course')).toBeGreaterThan(0.5);
+  await page.evaluate(() => (window.phone.blind = false));
+  await expect.poll(() => off('course'), { timeout: 40_000 }).toBeLessThan(0.06);
+  await expect.poll(() => page.evaluate(() => window.lab.map.clearArea()), { timeout: 30_000 }).toBeGreaterThan(0.5);
+  expect(await page.evaluate(() => window.lab.S.eyes.sense.moves.some((q) => q[1] === 'raised'))).toBe(true);
+});
+
 test('starting a tour the moment the game opens gives the right number of holes', async ({ page }) => {
   test.setTimeout(150_000);
   // see how long the start screen's own course takes, then start while the curtain covers its arrival
