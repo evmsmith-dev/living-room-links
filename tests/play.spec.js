@@ -1209,6 +1209,29 @@ for (const kind of ['CloseWatcher', 'history'])
     expect(page.url()).toContain('localhost');
   });
 
+test('leaving from the score after a hole: the question is on top, and both answers work', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.goto('/');
+  await room(page, 'Living room');
+  await expect(page.locator('#play')).toBeVisible({ timeout: 40_000 });
+  await expect(page.locator('#curtain')).toBeHidden();
+  await page.waitForFunction(() => window.lab.S.phase === 'aim');
+  await page.evaluate(() => document.getElementById('skip').onclick());
+  await expect(page.locator('#done')).toBeVisible();
+  await page.waitForTimeout(400);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#askTitle')).toHaveText('Leave this round?');
+  await page.waitForTimeout(400);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/ask-over-score.png` });
+  // a click fails if anything covers the button
+  await page.locator('#askStay').click({ timeout: 5000 });
+  await expect(page.locator('#ask')).toBeHidden();
+  await expect(page.locator('#next')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.locator('#askEnd').click({ timeout: 5000 });
+  await expect(page.locator('#start')).toBeVisible({ timeout: 20_000 });
+});
+
 test('from every tee, the cup is in view or a flag points to it', async ({ page }) => {
   test.setTimeout(240_000);
   await page.goto('/');
