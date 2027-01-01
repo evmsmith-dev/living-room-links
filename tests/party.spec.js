@@ -35,6 +35,23 @@ const score = (page, strokes) =>
     }
   }, strokes);
 
+test('in a party, the next turn waits while someone is asked about ending it', async ({ page }) => {
+  await setUp(page, ['Ava', 'Ben'], 'After each putt');
+  await room(page, 'Living room');
+  await ready(page, 'Ava');
+  await page.waitForFunction(() => window.lab.S.phase === 'aim');
+  await page.evaluate(() => window.lab.putt(0, 0.1));
+  await page.waitForFunction(() => window.lab.S.phase === 'wait', null, { timeout: 60_000 });
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#askTitle')).toHaveText('End the party?');
+  await page.waitForTimeout(2500);
+  await expect(page.locator('#ask')).toBeVisible();
+  await expect(page.locator('#pass')).toBeHidden();
+  await page.locator('#askStay').click();
+  await expect(page.locator('#passName')).toHaveText('Ben');
+  await expect(page.locator('#pass')).toBeVisible();
+});
+
 test('three players, passing after each hole, to a winner', async ({ page }) => {
   test.setTimeout(180_000);
   await setup(page, '4 holes');

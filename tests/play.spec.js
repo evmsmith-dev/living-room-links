@@ -1232,6 +1232,50 @@ test('leaving from the score after a hole: the question is on top, and both answ
   await expect(page.locator('#start')).toBeVisible({ timeout: 20_000 });
 });
 
+test('a question or the menu, opened as the ball drops, stays up until it is answered', async ({ page }) => {
+  test.setTimeout(240_000);
+  await page.goto('/');
+  await room(page, 'Living room');
+  await expect(page.locator('#play')).toBeVisible({ timeout: 40_000 });
+  await expect(page.locator('#curtain')).toBeHidden();
+  const sink = async () => {
+    await page.waitForFunction(() => window.lab.S.phase === 'aim');
+    // not a hole in one, which is shown again first
+    await page.evaluate(() => (window.lab.S.strokes = 1));
+    for (let k = 0; k < 5; k++) {
+      await tapIn(page);
+      await page.waitForFunction(() => window.lab.S.phase !== 'roll', null, { timeout: 90_000 });
+      if (await page.evaluate(() => window.lab.S.phase === 'done')) return;
+    }
+  };
+  for (const [open, id, close] of [
+    [() => page.keyboard.press('Escape'), '#ask', () => page.locator('#askStay').click()],
+    [() => page.locator('#menuOpen').click(), '#menu', () => page.keyboard.press('Escape')],
+  ]) {
+    await sink();
+    await expect(page.locator('#done')).toBeHidden();
+    await open();
+    await expect(page.locator(id)).toBeVisible();
+    // well past when the score would have come up
+    await page.waitForTimeout(3500);
+    await expect(page.locator(id)).toBeVisible();
+    await expect(page.locator('#done')).toBeHidden();
+    await close();
+    await expect(page.locator('#done')).toBeVisible();
+    await expect(page.locator(id)).toBeHidden();
+    await page.locator('#next').click();
+  }
+  // leaving instead: the score doesn't follow to the start screen
+  await sink();
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(3000);
+  await page.locator('#askEnd').click();
+  await expect(page.locator('#start')).toBeVisible({ timeout: 20_000 });
+  await page.waitForTimeout(1000);
+  await expect(page.locator('#done')).toBeHidden();
+  await expect(page.locator('#start')).toBeVisible();
+});
+
 test('from every tee, the cup is in view or a flag points to it', async ({ page }) => {
   test.setTimeout(240_000);
   await page.goto('/');

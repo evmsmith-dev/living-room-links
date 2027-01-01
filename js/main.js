@@ -191,6 +191,8 @@ function goBack() {
 }
 // Nothing rolls while a panel or a question is up
 const paused = () => !!panel || shown('ask');
+// What follows a putt waits for them too, so the next screen never takes away what someone is reading
+const soon = (then, ms) => setTimeout(() => (paused() ? soon(then, 200) : then()), ms);
 let watcher = null,
   entry = false, // for browsers without CloseWatcher: whether there's an extra page in the history to go back from
   skip = false, // the extra page is being taken away, which isn't someone pressing Back
@@ -666,7 +668,7 @@ function partyRest(news) {
     seat.done = true;
     S.phase = 'wait';
     banner('', 'Pick it up', `That’s ${CAP}, the most for one hole`);
-    setTimeout(partyNext, 2000);
+    soon(partyNext, 2000);
     return true;
   }
   if (
@@ -678,7 +680,7 @@ function partyRest(news) {
     ) !== P.turn
   ) {
     S.phase = 'wait';
-    setTimeout(partyNext, news ? 3000 : 900);
+    soon(partyNext, news ? 3000 : 900);
     return true;
   }
   return false;
@@ -2084,8 +2086,8 @@ function finish(skipped) {
     if (S.strokes === 1) P.stats[me()].aces++;
     S.phase = 'done';
     celebrate(h);
-    if (S.strokes === 1) setTimeout(() => S.phase === 'done' && replay(partyNext), 2000);
-    else setTimeout(partyNext, 2300);
+    if (S.strokes === 1) soon(() => S.phase === 'done' && replay(partyNext), 2000);
+    else soon(partyNext, 2300);
     return;
   }
   S.scores.push({ name: h.name, par: h.par, strokes: S.strokes, trick: trickOf(h) ? (S.star ? 1 : 0) : null });
@@ -2116,8 +2118,8 @@ function finish(skipped) {
   $('doneList').hidden = true;
   $('next').textContent = nextWord('See the scorecard');
   const on = () => S.phase === 'done' && screen('done');
-  if (!skipped && S.strokes === 1) setTimeout(() => S.phase === 'done' && replay(on), 2000);
-  else setTimeout(on, skipped ? 0 : 2100);
+  if (!skipped && S.strokes === 1) soon(() => S.phase === 'done' && replay(on), 2000);
+  else soon(on, skipped ? 0 : 2100);
 }
 function card() {
   S.phase = 'card';
